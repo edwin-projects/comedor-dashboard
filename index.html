@@ -134,16 +134,16 @@
   .hero-sum > div { display:flex; flex-direction:column; gap:3px; min-width:0; }
   .hero-sum span { font-family:'Inter',sans-serif; font-size:9.5px; letter-spacing:0.4px; text-transform:uppercase; color:var(--text3); white-space:nowrap; }
   .hero-sum b { font-family:var(--num-font); font-size:12.5px; font-weight:600; color:var(--text); white-space:nowrap; }
-  .hero-split { margin-top:8px; }
-  .hero-split .hsp-grid { display:grid; grid-template-columns:repeat(var(--n,2),minmax(0,1fr)); gap:6px; }
-  .hero-split .hsp-p { background:rgba(255,255,255,0.03); border:1px solid var(--border); border-left:3px solid var(--sc); border-radius:9px; padding:5px 6px; text-align:center; display:flex; flex-direction:column; gap:1px; min-width:0; }
-  .hero-split .hsp-p.pos { --sc:#6FCF97; background:rgba(111,207,151,0.08); }
-  .hero-split .hsp-p.neg { --sc:#E8907A; background:rgba(232,144,122,0.09); }
-  .hero-split .hsp-p.pos b { color:#6FCF97; }
-  .hero-split .hsp-p.neg b { color:#E8907A; }
+  .hero-split { margin-top:7px; }
+  .hero-split .hsp-grid { display:flex; align-items:center; border-radius:9px; padding:4px 6px; background:rgba(111,207,151,0.10); }
+  .hero-split .hsp-grid.neg { background:rgba(232,144,122,0.10); }
+  .hero-split .hsp-div { width:1px; height:26px; flex:none; background:rgba(111,207,151,0.35); }
+  .hero-split .hsp-grid.neg .hsp-div { background:rgba(232,144,122,0.40); }
+  .hero-split .hsp-p { flex:1; display:flex; flex-direction:column; align-items:center; gap:0; min-width:0; }
   .hero-split .hsp-p span { font-family:'Inter',sans-serif; font-size:9.5px; letter-spacing:0.4px; text-transform:uppercase; color:var(--text3); white-space:nowrap; }
   .hero-split .hsp-p span em { font-style:normal; color:var(--accent2); font-weight:600; }
-  .hero-split .hsp-p b { font-family:var(--num-font); font-size:15px; font-weight:600; white-space:nowrap; }
+  .hero-split .hsp-p b { font-family:var(--num-font); font-size:14px; font-weight:600; white-space:nowrap; color:#6FCF97; }
+  .hero-split .hsp-p.neg b { color:#E8907A; }
   .hsp-set-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
   .hsp-set-row label { flex:1; font-family:'Inter',sans-serif; font-size:13px; color:var(--text); }
   .hsp-set-row .field-input { width:96px; text-align:right; }
@@ -1903,8 +1903,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-02-2';
-const APP_BUILD = 69;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-02-3';
+const APP_BUILD = 70;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -7251,8 +7251,8 @@ function profitSplitHtml(net) {
   var rows = profitSplitRows(net);
   if (!rows) return '';
   var inr = function (n) { return (n < 0 ? '−' : '') + '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN'); };
-  return '<div class="hero-split"><div class="hsp-grid" style="--n:' + rows.length + '">' +
-    rows.map(function (r) { return '<div class="hsp-p ' + (r.amt < 0 ? 'neg' : 'pos') + '"><span>' + esc(splitLabel(r.name)) + ' <em>' + r.pct + '%</em></span><b>' + inr(r.amt) + '</b></div>'; }).join('') + '</div></div>';
+  return '<div class="hero-split"><div class="hsp-grid' + (net < 0 ? ' neg' : '') + '">' +
+    rows.map(function (r) { return '<div class="hsp-p ' + (r.amt < 0 ? 'neg' : 'pos') + '"><span>' + esc(splitLabel(r.name)) + ' <em>' + r.pct + '%</em></span><b>' + inr(r.amt) + '</b></div>'; }).join('<div class="hsp-div"></div>') + '</div></div>';
 }
 function renderProfitSplitSettings() {
   var el = document.getElementById('split-fields'); if (!el) return;
