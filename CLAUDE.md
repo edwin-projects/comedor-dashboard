@@ -91,3 +91,29 @@ acknowledgements in `comedor/bankchk`. `bcCompute()` matches bank debits/credits
   entries dated after the statement's last day. Card/UPI sales (register UPI+Card) settle to the bank the
   next day (Sunday rolls to Monday); sales not yet received show as **"Yet to be credited"**, not in the balance.
 - Without a statement the old base-balance logic (`comedor/meta/bankBalance`) is used.
+
+## Release hygiene (every change, from now on)
+
+Goal: lean code, nothing redundant, the app never crashes or loads what it doesn't need.
+
+**Before writing code**
+1. Reuse first: search `index.html` for an existing helper, query or style before adding one. One rule lives in one place; merge any second copy found.
+2. Smallest change that solves the stated problem. No extras, no "might need later", no unrelated refactoring.
+3. If a change could slow the app (bigger data load, extra query, extra file on page load, new library), say so and give the cost before building.
+
+**One release = one reversible change**
+4. One numbered change, one line in `VERSIONS.md`, undoable on its own (one commit).
+5. Nothing half-wired: no added-but-uncalled code, no flags left off, no commented-out blocks, no console/debug output.
+
+**Before it goes out**
+6. Dead-code scan: for every name added or touched (functions, variables, CSS classes, Firebase paths, localStorage keys) search the file and confirm it is used; delete what isn't, or comment why it stays.
+7. Run the full test suite. There is no suite yet; when a change touches figures, add a fixture-based test under `tests/` first and run it.
+8. Check output against the source of truth (the original export or report): totals, counts and sample rows must match; keep that export as the test fixture.
+9. Load check: headless Playwright, zero page errors and zero failed requests (offline stubs excluded) for every changed module.
+10. Look at it on screen: open each changed page in the running app and read the real rows and totals.
+11. Bump `APP_VERSION` + `version.json` + `APP_BUILD`; load only the data and scripts a page needs; no repeated fetches.
+12. Own wording in code, comments and screen text.
+
+**Every 10th release is a cleanup release**: no features; remove parked/unused code, merge duplicates, re-run the dead-code scan and tests, log it in `VERSIONS.md`. (Splitting `index.html` into modules is a structural decision — propose it first, since the app is deliberately single-file with no build step.)
+
+**Final report each release**: what changed (one line), tests passed/total, what the dead-code scan removed, what was checked on screen and what it showed, and anything NOT verified.
