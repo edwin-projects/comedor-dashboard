@@ -134,6 +134,18 @@
   .hero-sum > div { display:flex; flex-direction:column; gap:3px; min-width:0; }
   .hero-sum span { font-family:'Inter',sans-serif; font-size:9.5px; letter-spacing:0.4px; text-transform:uppercase; color:var(--text3); white-space:nowrap; }
   .hero-sum b { font-family:var(--num-font); font-size:12.5px; font-weight:600; color:var(--text); white-space:nowrap; }
+  .hero-split { margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
+  .hero-split .hsp-title { font-family:'Inter',sans-serif; font-size:9.5px; letter-spacing:1.4px; text-transform:uppercase; color:var(--text3); text-align:center; margin-bottom:8px; }
+  .hero-split .hsp-grid { display:grid; grid-template-columns:repeat(var(--n,2),minmax(0,1fr)); gap:8px; }
+  .hero-split .hsp-p { background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:10px; padding:8px 6px; text-align:center; display:flex; flex-direction:column; gap:3px; min-width:0; }
+  .hero-split .hsp-p span { font-family:'Inter',sans-serif; font-size:9.5px; letter-spacing:0.4px; text-transform:uppercase; color:var(--text3); white-space:nowrap; }
+  .hero-split .hsp-p span em { font-style:normal; color:var(--accent2); font-weight:600; }
+  .hero-split .hsp-p b { font-family:var(--num-font); font-size:16px; font-weight:600; white-space:nowrap; }
+  .hsp-set-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+  .hsp-set-row label { flex:1; font-family:'Inter',sans-serif; font-size:13px; color:var(--text); }
+  .hsp-set-row .field-input { width:96px; text-align:right; }
+  .hsp-set-row .pct { color:var(--text3); font-size:13px; }
+  .hsp-err { color:#E8907A; font-size:12px; min-height:16px; margin:2px 0 8px; }
   .hero-sum .hs-gst span, .hero-sum .hs-gst b { color:#1B6E8A; }
   :root[data-theme="dark"] .hero-sum .hs-gst span, :root[data-theme="dark"] .hero-sum .hs-gst b { color:#7EC8E3; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hero-sum .hs-gst span, :root:not([data-theme="light"]) .hero-sum .hs-gst b { color:#7EC8E3; } }
@@ -1628,6 +1640,17 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
     </div>
   </div>
 
+  <!-- Profit split -->
+  <div class="setcard collapsed tint-gold" id="setcard-split">
+    <div class="setcard-head" onclick="toggleSet('split')"><span class="setcard-title">Profit Split</span><span class="setcard-chev">▾</span></div>
+    <div class="setcard-body">
+      <p class="exp-note">Each partner's share of the net profit (after 5% GST and expenses). It shows under Net profit on the Dashboard. The shares must add up to 100%.</p>
+      <div id="split-fields"></div>
+      <div id="split-err" class="hsp-err"></div>
+      <button id="split-save-btn" class="btn" style="width:100%; padding:12px;" onclick="saveProfitSplit()">Save split</button>
+    </div>
+  </div>
+
   <!-- Expense categories -->
   <div class="setcard collapsed tint-gold" id="setcard-cats">
     <div class="setcard-head" onclick="toggleSet('cats')"><span class="setcard-title">Expense Categories</span><span class="setcard-chev">▾</span></div>
@@ -1877,8 +1900,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-11-24-4';
-const APP_BUILD = 67;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-02-1';
+const APP_BUILD = 68;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -2158,6 +2181,13 @@ function initFirebase() {
       else localStorage.removeItem('comedor_bankbal');
       renderActivePanel();
     }, onErr('bankBalance'));
+
+    _db.ref('comedor/meta/profitSplit').on('value', snap => {
+      if (snap.exists()) localStorage.setItem('comedor_profitsplit', JSON.stringify(snap.val()));
+      else localStorage.removeItem('comedor_profitsplit');
+      if (document.getElementById('panel-people')?.classList.contains('active')) renderProfitSplitSettings();
+      renderActivePanel();
+    }, onErr('profitSplit'));
 
     _db.ref('comedor/users').on('value', snap => {
       if (snap.exists()) localStorage.setItem('comedor_users', JSON.stringify(Object.values(snap.val())));
@@ -6145,6 +6175,7 @@ function renderPnlBank() {
       <div class="card-value ${net >= 0 ? 'green' : 'red'}">${heroNet}</div>
       ${chipNet}
       ${ppIncome > 0 ? `<div class="hero-sum"><div><span>Sales</span><b>${inr(income)}</b></div><div class="hs-gst"><span>− GST 5%</span><b>${inr(gstInc)}</b></div><div><span>− Expenses</span><b>${inr(totalExp)}</b></div></div>` : ''}
+      ${ppIncome > 0 ? profitSplitHtml(net) : ''}
     </div>
     ${bridgeHtml()}
     ${pineShortHtml()}
@@ -7197,6 +7228,45 @@ function btnFlash(id, interim, done, rest) {
     el.textContent = done;
     setTimeout(function () { el.textContent = rest; el.disabled = false; }, 1700);
   }, 300);
+}
+
+// ─── PROFIT SPLIT (partner shares of net profit, comedor/meta/profitSplit) ───
+function loadProfitSplit() { try { return JSON.parse(localStorage.getItem('comedor_profitsplit') || 'null') || {}; } catch (e) { return {}; } }
+function splitPartners() { return getUsers().filter(function (u) { return u.role === 'partner' && u.active !== false; }).map(function (u) { return u.name; }); }
+function splitLabel(n) { return n.charAt(0) + n.slice(1).toLowerCase(); }
+function profitSplitRows(net) {
+  var cfg = loadProfitSplit(), names = splitPartners().filter(function (n) { return Number(cfg[n]) > 0; });
+  if (!names.length) return null;
+  var left = Math.round(net), out = [];
+  names.forEach(function (n, i) {
+    var amt = i === names.length - 1 ? left : Math.round(net * Number(cfg[n]) / 100);
+    left -= amt; out.push({ name: n, pct: Number(cfg[n]), amt: amt });
+  });
+  return out;
+}
+function profitSplitHtml(net) {
+  var rows = profitSplitRows(net);
+  if (!rows) return '';
+  var inr = function (n) { return (n < 0 ? '−' : '') + '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN'); };
+  return '<div class="hero-split"><div class="hsp-title">Profit share · after GST</div><div class="hsp-grid" style="--n:' + rows.length + '">' +
+    rows.map(function (r) { return '<div class="hsp-p"><span>' + esc(splitLabel(r.name)) + ' <em>' + r.pct + '%</em></span><b class="' + (r.amt < 0 ? 'red' : 'green') + '">' + inr(r.amt) + '</b></div>'; }).join('') + '</div></div>';
+}
+function renderProfitSplitSettings() {
+  var el = document.getElementById('split-fields'); if (!el) return;
+  var cfg = loadProfitSplit(), names = splitPartners();
+  el.innerHTML = names.map(function (n, i) {
+    return '<div class="hsp-set-row"><label for="split-' + i + '">' + esc(splitLabel(n)) + '</label><input id="split-' + i + '" class="field-input field-input-mono" type="text" inputmode="decimal" data-name="' + esc(n) + '" value="' + (cfg[n] != null ? cfg[n] : '') + '" placeholder="0"><span class="pct">%</span></div>';
+  }).join('') || '<p class="exp-note">No partners found.</p>';
+}
+function saveProfitSplit() {
+  var inputs = document.querySelectorAll('#split-fields input'), cfg = {}, sum = 0, err = document.getElementById('split-err');
+  inputs.forEach(function (i) { var v = parseFloat(String(i.value).replace(/,/g, '')); if (!(v >= 0)) v = 0; cfg[i.getAttribute('data-name')] = v; sum += v; });
+  if (Math.abs(sum - 100) > 0.001) { if (err) err.textContent = 'Shares add up to ' + (Math.round(sum * 100) / 100) + '% — they must total 100%.'; return; }
+  if (err) err.textContent = '';
+  localStorage.setItem('comedor_profitsplit', JSON.stringify(cfg));
+  syncOp('set', 'comedor/meta/profitSplit', cfg);
+  btnFlash('split-save-btn', 'Saving…', 'Saved ✓', 'Save split');
+  renderActivePanel();
 }
 
 // ─── PET POOJA INCOME (source of truth for sales) ────────────────────────────
@@ -9281,6 +9351,7 @@ function toggleSubcat(key) {
 }
 function renderPeople() {
   renderCategories();
+  try { renderProfitSplitSettings(); } catch (e) {}
   try { renderRecurring(); } catch (e) { console.warn('Recurring render failed:', e); }
   const sel = document.getElementById('pp-role');
   roleOptions(sel);
