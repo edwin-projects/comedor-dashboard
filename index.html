@@ -220,6 +220,7 @@
   .cdt-day { display:flex; flex-direction:column; align-items:center; gap:2px; padding:0; background:none; border:0; cursor:pointer; font-family:'Inter',sans-serif; font-size:9px; color:var(--text3); -webkit-tap-highlight-color:transparent; }
   .cdt-day b { width:100%; height:26px; box-sizing:border-box; border-radius:6px; display:flex; align-items:center; justify-content:center; font-family:var(--num-font); font-size:11px; font-weight:400; }
   .cdt-day b.cdt-ok { background:rgba(111,207,151,.14); color:var(--green); }
+  .cdt-day b.cdt-sel { background:linear-gradient(135deg,#F0D488 0%,#C9A040 52%,#A9812C 100%); border:1px solid #C9A040; color:#201700; box-shadow:0 2px 8px rgba(201,160,64,.35); }
   .cdt-day b.cdt-wait { border:1.5px dashed #C9A040; color:#8A6100; background:rgba(227,179,65,.08); }
   :root[data-theme="dark"] .cdt-day b.cdt-wait { border-color:#E3B341; color:#E3B341; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cdt-day b.cdt-wait { border-color:#E3B341; color:#E3B341; } }
@@ -1812,8 +1813,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-02-4';
-const APP_BUILD = 71;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-02-5';
+const APP_BUILD = 72;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -4134,6 +4135,7 @@ function clearEntryForm() {
 
 function hydrateFormForDate(date, force) {
   if (!date) return;
+  renderCashDayTracker(date);
   if (!force && _editingEntry && _editingEntry.date !== date) return;
   const entry = loadEntries().find(e => e.date === date);
   if (!entry) {
@@ -5079,8 +5081,9 @@ function openCashDay(dateISO, _tried) {
   }
 }
 function cashDayComplete(e) { return !!(e && Number(e.opening) > 0 && Number(e.totalSales) > 0 && !e.partial); }
-function renderCashDayTracker() {
+function renderCashDayTracker(selDate) {
   const el = document.getElementById('cash-days-tracker'); if (!el) return;
+  const sel = selDate || (document.getElementById('entry-date') || {}).value;   // the day open in the form below
   const today = todayLocalISO(), open = (typeof LEDGER_OPEN === 'string' && LEDGER_OPEN) || '2026-03-05';
   const byDate = {}; loadEntries().forEach(e => { if (e && e.date) byDate[e.date] = e; });
   let from = isoAdd(today, -13); if (from < open) from = open;
@@ -5091,7 +5094,7 @@ function renderCashDayTracker() {
     if (!ok) { if (cur) cur.t = d; else { cur = { f: d, t: d }; gaps.push(cur); } } else cur = null;
     n++;
     const wd = 'SMTWTFS'.charAt(new Date(d + 'T00:00:00').getDay());
-    cells += `<button type="button" class="cdt-day" onclick="openCashDay('${d}')" aria-label="${d} ${ok ? 'submitted' : 'not submitted'}"><span>${wd}</span><b class="cdt-${state}">${parseInt(d.slice(8), 10)}</b></button>`;
+    cells += `<button type="button" class="cdt-day" onclick="openCashDay('${d}')" aria-label="${d} ${ok ? 'submitted' : 'not submitted'}"><span>${wd}</span><b class="${d === sel ? 'cdt-sel' : 'cdt-' + state}">${parseInt(d.slice(8), 10)}</b></button>`;
   }
   const MN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const sh = iso => { const p = iso.split('-'); return (+p[2]) + ' ' + MN[+p[1] - 1]; };
