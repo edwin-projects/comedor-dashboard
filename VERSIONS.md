@@ -7,3 +7,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 68 | 2026-12-02-1 | Profit split by partner: shares in Settings, split shown under Net profit |
 | 69 | 2026-12-02-2 | Compact Net profit card; colour-coded partner shares |
 | 70 | 2026-12-02-3 | Partner shares shown as one centred box with a divider |
+| 71 | 2026-12-02-4 | Cleanup: removed unused functions, constants, CSS rules and a dead localStorage write (no feature change) |
