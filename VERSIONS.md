@@ -10,3 +10,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 71 | 2026-12-02-4 | Cleanup: removed unused functions, constants, CSS rules and a dead localStorage write (no feature change) |
 | 72 | 2026-12-02-5 | Cash tab: the day open in the form is highlighted in gold in the 14-day tracker |
 | 73 | 2026-12-03-1 | Pine Labs charges: upload the monthly report in the Bank tab; the charges are recorded as an expense (profit only, never the bank balance) |
+| 74 | 2026-12-03-2 | Profit vs money and the Pine Labs shortfall card now net off the charges already recorded |

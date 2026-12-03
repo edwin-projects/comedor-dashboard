@@ -1836,8 +1836,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-1';
-const APP_BUILD = 73;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-2';
+const APP_BUILD = 74;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -6449,11 +6449,12 @@ function bridgeCashAt(D) {
   return bal;
 }
 function bridgePendingAt(D) {
-  var pos = bcStatementPosition(), cut = pos && pos.lastDate < D ? pos.lastDate : D, p = 0;
+  var pos = bcStatementPosition(), cut = pos && pos.lastDate < D ? pos.lastDate : D, p = 0, plFee = {};
+  loadPlFee().forEach(function (r) { plFee[r.d] = r.f; });
   loadEntries().forEach(function (e) {
     if (!e || !e.date || e.date > D) return;
     var dig = (Number(e.upi) || 0) + (Number(e.card) || 0);
-    if (dig && digitalSettleISO(e.date) > cut) p += dig;
+    if (dig && digitalSettleISO(e.date) > cut) p += dig - (e.date >= BRIDGE_START ? Math.min(dig, plFee[e.date] || 0) : 0);   // Pine Labs keeps its charge before paying out
   });
   return p;
 }
@@ -6493,7 +6494,8 @@ function bridgeWhy(cur) {
   // B — deposits vs register on the other days
   var bAll = 0, expDig = 0;
   Object.keys(rows).forEach(function (k) { if (k > O && k <= L) { bAll += rows[k].act - rows[k].exp; expDig += rows[k].exp; } });
-  var B = bAll - A_recv;
+  var plRec = 0; loadPlFee().forEach(function (r) { if (r.d >= BRIDGE_START && digitalSettleISO(r.d) <= L) plRec += r.f; });   // charges now recorded as an expense
+  var B = bAll - A_recv + plRec;
   // C — bank check items since the start (up to the statement date)
   var C = 0, citems = [];
   res.items.forEach(function (it) {
@@ -6502,7 +6504,7 @@ function bridgeWhy(cur) {
     C += sgn * it.amt; citems.push({ d: it.d, kind: it.kind, amt: it.amt, sgn: sgn });
   });
   var D = cur.diff - Math.round(A + B + C);
-  return { A: A, B: B, C: C, D: D, missing: missing, citems: citems, feePct: expDig > 0 ? (-B / expDig * 100) : 0, A_recv: A_recv, A_sales: A_sales };
+  return { A: A, B: B, C: C, D: D, missing: missing, citems: citems, feePct: expDig > 0 ? (-(B - plRec) / expDig * 100) : 0, plRec: plRec, A_recv: A_recv, A_sales: A_sales };
 }
 
 
@@ -6524,10 +6526,11 @@ function pineShortHtml() {
     var inr = function (n) { return '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN'); }, tot = 0;
     // card sales by settlement month (UPI carries no fee, so the share is worked out on card sales only)
     var cardM = {}; loadEntries().forEach(function (e) { if (!e || !e.date) return; var k = digitalSettleISO(e.date); if (k > L) return; var m = k.slice(0, 7); cardM[m] = (cardM[m] || 0) + (Number(e.card) || 0); });
+    var recM = {}; loadPlFee().forEach(function (r) { var k = digitalSettleISO(r.d); if (k > L) return; recM[k.slice(0, 7)] = (recM[k.slice(0, 7)] || 0) + r.f; });
     var body = keys.map(function (m) {
-      var short = mon[m].exp - (mon[m].act - (adj[m] || 0)); tot += short;
+      var rec = recM[m] || 0, short = mon[m].exp - (mon[m].act - (adj[m] || 0)) - rec; tot += short;   // what is still short after the recorded charges
       var card = cardM[m] || 0, pct = card > 0 ? short / card * 100 : 0;
-      return '<div class="pls-r"><span class="m">' + MON3[+m.slice(5)] + '</span><span class="s">' + (card > 0 ? pct.toFixed(1) + '% of ' + inr(card) + ' card sales' : '') + '</span><b class="' + (short <= 0 ? 'ok' : '') + '">' + (short <= 0 ? '+' + inr(short) : '−' + inr(short)) + '</b></div>';
+      return '<div class="pls-r"><span class="m">' + MON3[+m.slice(5)] + '</span><span class="s">' + (rec > 0 ? inr(rec) + ' charges recorded' + (card > 0 ? ' · ' : '') : '') + (card > 0 ? pct.toFixed(1) + '% of ' + inr(card) + ' card sales' : '') + '</span><b class="' + (short <= 0 ? 'ok' : '') + '">' + (short <= 0 ? '+' + inr(short) : '−' + inr(short)) + '</b></div>';
     }).join('');
     var isOpen = false; try { isOpen = localStorage.getItem('comedor_pls_open') === '1'; } catch (e) {}
     var totTxt = (tot <= 0 ? '+' : '−') + inr(tot);
@@ -6590,8 +6593,8 @@ function bridgeHtml() {
         }
         if (Math.abs(w.B) >= 1) {
           items.push({ title: w.B < 0 ? 'Pine Labs paid less than the register' : 'Card/UPI deposits above the register', v: w.B,
-            sub: w.B < 0 ? 'About ' + w.feePct.toFixed(2) + '% of card/UPI sales, ' + dfmt(BRIDGE_START) + ' to ' + dfmt(bcAsOf()) + '. Usually the card machine company’s fee, deducted before paying out.' : 'Check for a refund or a deposit that is not from sales.',
-            act: w.B < 0 ? 'Get the Pine Labs settlement report and record the fee (month-wise figures are shown above).' : 'Look at the bank credits for that period.' });
+            sub: w.B < 0 ? (w.plRec > 0 ? inr(w.plRec) + ' of Pine Labs charges are already recorded as an expense; this is what is still short, ' : 'About ' + w.feePct.toFixed(2) + '% of card/UPI sales, ') + dfmt(BRIDGE_START) + ' to ' + dfmt(bcAsOf()) + (w.plRec > 0 ? '.' : '. Usually the card machine company’s fee, deducted before paying out.') : 'Check for a refund or a deposit that is not from sales.',
+            act: w.B < 0 ? 'Upload the Pine Labs report in the Bank tab for any days not yet recorded.' : 'Look at the bank credits for that period.' });
         }
         if (w.citems.length) {
           items.push({ title: 'Bank payment not in the app', v: w.C,
@@ -7124,7 +7127,7 @@ function plSave() {
   try { localStorage.setItem(PL_KEY, JSON.stringify(all)); } catch (e) {}
   _plPending = null;
   btnFlash('pl-save-btn', 'Saving…', 'Saved ✓', 'Save charges');
-  setTimeout(function () { var pv = document.getElementById('pl-preview'); if (pv) pv.innerHTML = ''; }, 2200);
+  setTimeout(function () { var pv = document.getElementById('pl-preview'); if (pv && !_plPending) pv.innerHTML = ''; }, 2200);   // not if the next report is already showing
   renderPlList(); renderActivePanel();
 }
 // Month by month: what was recorded, and which days with card takings in the register have no report yet (UPI straight to the bank doesn't go through Pine Labs).
