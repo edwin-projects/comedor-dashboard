@@ -1836,8 +1836,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-2';
-const APP_BUILD = 74;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-3';
+const APP_BUILD = 75;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -4859,7 +4859,7 @@ function downloadAuditExcel() {
       return [dt(b.date), kind, b.category || '', num(b.amount), effect, why, b.desc || '', b.partner || '', b.addedBy || '', b.editedBy || '', b.id || ''];
     });
 
-    // Cash register — UPI + card reach the bank on their settlement date (next day; Sunday rolls to Monday).
+    // Cash register — UPI + card reach the bank on their settlement date (next day; Sunday and 2nd/4th Saturday roll to Monday).
     const todayISO = todayLocalISO();
     let pendingTot = 0;
     const cashRows = cash.map(function (e) {
@@ -4892,7 +4892,7 @@ function downloadAuditExcel() {
       ['+ Capital in after base', capIn, ''],
       ['− Expenses out after base', -expOut, 'Bank entries dated after the base date'],
       ['− IDFC partner drawings after base', -drawOut, ''],
-      ['+ UPI + card sales settled to the bank', digTot, 'Credited on settlement date: next day, Sunday rolls to Monday'],
+      ['+ UPI + card sales settled to the bank', digTot, 'Credited on settlement date: next day; Sunday and 2nd/4th Saturday roll to Monday'],
       ['+ Cash deposits after base', depTot, ''],
       ['Yet to be credited (card/UPI sales in transit) — not in the balance', (bcStatementPosition() ? computeBankSplit().pending : pendingTot), 'Shown separately on the dashboard tile'],
       ['= Balance computed by this export', base + capIn - expOut - drawOut + digTot + depTot, ''],
@@ -6354,8 +6354,9 @@ function saveBankExpense(entry) {
 // Card/UPI sales reach the bank the next day (Pine Labs settles T+1; Sunday's
 // settlement lands Monday). Measured against the statement: median daily error ~₹450.
 function digitalSettleISO(dateISO) {
+  // Next day, but not on a Sunday or a 2nd/4th Saturday (bank holidays): Pine Labs pays those on the Monday.
   var d = new Date(dateISO + 'T12:00:00'); d.setDate(d.getDate() + 1);
-  if (d.getDay() === 0) d.setDate(d.getDate() + 1);
+  while (d.getDay() === 0 || (d.getDay() === 6 && (Math.ceil(d.getDate() / 7) === 2 || Math.ceil(d.getDate() / 7) === 4))) d.setDate(d.getDate() + 1);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 // Digital sales are credited to the bank on their settlement date — not the day they

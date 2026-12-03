@@ -89,7 +89,7 @@ acknowledgements in `comedor/bankchk`. `bcCompute()` matches bank debits/credits
 (1:1 by amount ±4 days, then one app entry = several transfers) and lists what doesn't line up.
 - When a statement is loaded, the dashboard's **bank balance is the statement's closing balance** plus app
   entries dated after the statement's last day. Card/UPI sales (register UPI+Card) settle to the bank the
-  next day (Sunday rolls to Monday); sales not yet received show as **"Yet to be credited"**, not in the balance.
+  next day (Sunday and the 2nd/4th Saturday — bank holidays — roll to Monday); sales not yet received show as **"Yet to be credited"**, not in the balance.
 - Without a statement the old base-balance logic (`comedor/meta/bankBalance`) is used.
 
 ## Release hygiene (every change, from now on)
