@@ -143,6 +143,17 @@
   .hero-split .hsp-p span em { font-style:normal; color:var(--accent2); font-weight:600; }
   .hero-split .hsp-p b { font-family:var(--num-font); font-size:14px; font-weight:600; white-space:nowrap; color:#6FCF97; }
   .hero-split .hsp-p.neg b { color:#E8907A; }
+  .pl-sum { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px 14px; margin-top:12px; }
+  .pl-sum .pl-big { font-family:var(--num-font); font-size:24px; font-weight:600; color:var(--red); margin:4px 0 2px; }
+  .pl-sum .pl-row { display:flex; justify-content:space-between; gap:10px; font-family:'Inter',sans-serif; font-size:12.5px; color:var(--text2); padding:3px 0; }
+  .pl-sum .pl-row b { font-family:var(--num-font); font-weight:600; color:var(--text); }
+  .pl-sum .pl-ok { color:var(--green); font-size:12.5px; margin-top:8px; }
+  .pl-sum .pl-warn { color:#E3B341; font-size:12.5px; margin-top:8px; }
+  .pl-mrow { display:grid; grid-template-columns:56px 1fr auto; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--border); font-family:'Inter',sans-serif; font-size:12.5px; }
+  .pl-mrow b { font-family:var(--num-font); font-weight:600; }
+  .pl-mrow small { color:var(--text3); font-family:'Inter',sans-serif; font-size:10.5px; }
+  .pl-chip { font-size:10.5px; padding:2px 8px; border-radius:9px; background:rgba(111,207,151,.14); color:var(--green); white-space:nowrap; }
+  .pl-chip.gap { background:rgba(227,179,65,.14); color:#E3B341; }
   .hsp-set-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
   .hsp-set-row label { flex:1; font-family:'Inter',sans-serif; font-size:13px; color:var(--text); }
   .hsp-set-row .field-input { width:96px; text-align:right; }
@@ -1426,6 +1437,18 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
     </div>
   </div>
 
+  <div class="setcard collapsed tint-gold" id="setcard-plfee">
+    <div class="setcard-head" onclick="toggleSet('plfee')"><span class="setcard-title">Pine Labs Charges</span><span class="setcard-chev">▾</span></div>
+    <div class="setcard-body">
+      <p class="exp-note">Upload the monthly Pine Labs report (the .xlsx you download). The card and UPI charges Pine Labs keeps are read from it and recorded as expenses. Sending the same payments twice never counts them twice.</p>
+      <input type="file" id="pl-file" accept=".xlsx,.xls,.csv" onchange="plHandleFile(this)" style="display:none;">
+      <button id="pl-upload-btn" class="btn" style="width:100%; padding:13px; font-size:15px;" onclick="document.getElementById('pl-file').click()">Upload Pine Labs report</button>
+      <div id="pl-msg"></div>
+      <div id="pl-preview"></div>
+      <div id="pl-list"></div>
+    </div>
+  </div>
+
   <div class="setcard collapsed tint-red" id="setcard-bankexp">
     <div class="setcard-head" onclick="toggleSet('bankexp')"><span class="setcard-title">Add Bank / Account Expense</span><span class="setcard-chev">▾</span></div>
     <div class="setcard-body">
@@ -1813,8 +1836,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-02-5';
-const APP_BUILD = 72;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-1';
+const APP_BUILD = 73;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -1881,6 +1904,15 @@ const OB_KEY = 'comedor_outbox';
 let _failShown = false, _wired = false, _flushing = false, _flushFails = 0, _flushTimer = null, _connected = false;
 function obLoad() { try { return JSON.parse(localStorage.getItem(OB_KEY) || '[]'); } catch (e) { return []; } }
 function obSave(l) { try { localStorage.setItem(OB_KEY, JSON.stringify(l)); } catch (e) { console.warn('Outbox save failed:', e && e.message); } }
+// A node that holds one array per month (…/<YYYY_MM>), flattened into one list.
+// Uploads still waiting to sync are applied on top so they never flicker away.
+function monthNodeList(snap, prefix) {
+  const months = {}, cut = prefix.length;
+  if (snap.exists()) { const v = snap.val(); Object.keys(v).forEach(k => { const a = v[k]; months[k] = Array.isArray(a) ? a : Object.values(a || {}); }); }
+  obLoad().forEach(o => { if (o.path.indexOf(prefix) !== 0) return; if (o.kind === 'set' && o.val) months[o.path.slice(cut)] = Array.isArray(o.val) ? o.val : Object.values(o.val); else if (o.kind === 'remove') delete months[o.path.slice(cut)]; });
+  let list = []; Object.keys(months).sort().forEach(k => { list = list.concat(months[k].filter(Boolean)); });
+  return list;
+}
 function syncOp(kind, path, val) {
   if (!_db) return;
   let v = null;
@@ -2186,14 +2218,16 @@ function initFirebase() {
       renderActivePanel();
     }, onErr('ledger'));
     _db.ref('comedor/bankstmt').on('value', snap => {
-      const months = {};
-      if (snap.exists()) { const v = snap.val(); Object.keys(v).forEach(k => { const a = v[k]; months[k] = Array.isArray(a) ? a : Object.values(a || {}); }); }
-      obLoad().forEach(o => { if (o.path.indexOf('comedor/bankstmt/') !== 0) return; if (o.kind === 'set' && o.val) months[o.path.slice(17)] = Array.isArray(o.val) ? o.val : Object.values(o.val); else if (o.kind === 'remove') delete months[o.path.slice(17)]; });
-      let list = []; Object.keys(months).sort().forEach(k => { list = list.concat(months[k].filter(Boolean)); });
+      const list = monthNodeList(snap, 'comedor/bankstmt/');
       if (list.length) localStorage.setItem('comedor_bankstmt', JSON.stringify(list)); else localStorage.removeItem('comedor_bankstmt');
       setTimeout(bcRepairStored, 0);
       renderActivePanel();
     }, onErr('bankstmt'));
+    _db.ref('comedor/plfee').on('value', snap => {
+      const list = monthNodeList(snap, 'comedor/plfee/');
+      if (list.length) localStorage.setItem(PL_KEY, JSON.stringify(list)); else localStorage.removeItem(PL_KEY);
+      renderActivePanel();
+    }, onErr('plfee'));
     _db.ref('comedor/bankcov').on('value', snap => {
       localStorage.setItem('comedor_bankcov', JSON.stringify(mergePending('comedor/bankcov/', snap.exists() ? Object.values(snap.val()) : [], x => String(x.f) + '_' + String(x.t))));
       renderActivePanel();
@@ -4564,6 +4598,7 @@ function renderExpenseCats() {
   getDashEntries().forEach(e => (e.expenses || []).forEach(x => { if (isCashDeposit(x)) return; add(x.category, parseFloat(x.amount) || 0); }));
   getBankInRange().forEach(b => { if (b.capital || b.payout || isPassThruTax(b)) return; add(b.category, b.amount); });
   ledgerRows().forEach(x => { if (x.bucket !== 'O' || x.date < range.from || x.date > range.to) return; add(x.category, x.amount); });
+  add(PL_CAT, plChargesInRange(range.from, range.to));
 
   const entries = Object.entries(cats).filter(e => e[1] > 0.5);
   const total = entries.reduce((s, e) => s + e[1], 0);
@@ -4658,6 +4693,7 @@ function expenseTxnsForCategory(cat) {
     if (norm(x.category) !== target) return;
     out.push({ date: x.date, amount: x.amount, src: 'Ledger', desc: 'Partner-paid (imported) · ' + x.by, edit: null });
   });
+  if (target === PL_CAT) loadPlFee().forEach(r => { if (r.d >= range.from && r.d <= range.to && r.f > 0) out.push({ date: r.d, amount: r.f, src: 'Pine Labs', desc: r.n + ' payments · sales ₹' + Math.round(r.s).toLocaleString('en-IN'), edit: null }); });
   return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 }
 function showExpenseDrill(cat) {
@@ -5708,7 +5744,7 @@ function pnlTotalsFor(from, to) {
   var bank = loadBankEntries().filter(function (b) { return b.date >= from && b.date <= to; });
   var idfcExp = bank.filter(function (b) { return !b.capital && !b.direct && !b.payout && !isPassThruTax(b); }).reduce(function (s, b) { return s + (Number(b.amount) || 0); }, 0);
   var directExp = bank.filter(function (b) { return b.direct; }).reduce(function (s, b) { return s + (Number(b.amount) || 0); }, 0) + ledgerOpexInRange(from, to);
-  var totalExp = cashExp + idfcExp + directExp;
+  var totalExp = cashExp + idfcExp + directExp + plChargesInRange(from, to);
   return { income: income, gst: gst, totalExp: totalExp, net: income - gst - totalExp };
 }
 // One chip: "▲ 13% · +₹20,944". good = which direction is favourable (income/net up, expenses down).
@@ -5750,7 +5786,8 @@ function renderPnlBank() {
   const gstPaid = bank.filter(isGstEntry).reduce((s, b) => s + (Number(b.amount) || 0), 0);
   const ledgerOpex = ledgerOpexInRange(range.from, range.to);   // historical partner-paid opex (pre-app ledger import)
   const directExp = directBankExp + ledgerOpex;                 // ALL partner-direct operating spend
-  const totalExp = cashExp + idfcExp + directExp;
+  const plExp = plChargesInRange(range.from, range.to);          // card/UPI charges Pine Labs keeps before paying out
+  const totalExp = cashExp + idfcExp + directExp + plExp;
   const net = income - gstInc - totalExp;   // profit takes the GST hit; GST payments themselves are not expenses
   const _cr = dashCompareRange(range), _cp = _cr ? pnlTotalsFor(_cr.from, _cr.to) : null;
   const chipIn  = _cp ? cmpChip(income,   _cp.income,   true,  _cr.label) : '';
@@ -5904,7 +5941,7 @@ function renderPnlBank() {
         {k:'Comp & Disc',v:discount + compVal,pct:(discount+compVal)>0?pctTxt(discount+compVal,ppIncome,' of sales'):'',dim:true,always:true,order:6}
       ])}</div></div>
       <div class="card card-click tile-exp" onclick="focusLog('expcat')"><div class="card-label">Expenses</div><div class="card-value red">${inr(totalExp)}</div>${chipExp}<div class="card-sub">${splitGrid([
-        {k:'IDFC',v:idfcExp,pct:pctTxt(idfcExp,totalExp)},{k:'Partner Direct',v:directExp,pct:pctTxt(directExp,totalExp)},{k:'Cash',v:cashExp,pct:pctTxt(cashExp,totalExp)}
+        {k:'IDFC',v:idfcExp,pct:pctTxt(idfcExp,totalExp)},{k:'Partner Direct',v:directExp,pct:pctTxt(directExp,totalExp)},{k:'Cash',v:cashExp,pct:pctTxt(cashExp,totalExp)},{k:'Pine Labs',v:plExp,pct:pctTxt(plExp,totalExp)}
       ])}<div class="gst-note">GST paid to government is not an expense.</div></div></div>
     </div>
     <div class="pnl-hero ${net >= 0 ? 'hero-pos' : 'hero-neg'}">
@@ -6006,7 +6043,7 @@ function expensesForRange(from, to) {
   const bank = loadBankEntries().filter(b => b.date >= from && b.date <= to);
   const idfcExp = bank.filter(b => !b.capital && !b.direct && !b.payout && !isPassThruTax(b)).reduce((s, b) => s + (Number(b.amount) || 0), 0);
   const directBankExp = bank.filter(b => b.direct).reduce((s, b) => s + (Number(b.amount) || 0), 0);
-  return cashExp + idfcExp + directBankExp + ledgerOpexInRange(from, to);
+  return cashExp + idfcExp + directBankExp + ledgerOpexInRange(from, to) + plChargesInRange(from, to);
 }
 // Compact lakh label sitting on each bar's top edge: 15,46,697 → "15.5L".
 // Under a lakh falls back to "k"; a whole-lakh value drops the decimal.
@@ -6665,6 +6702,7 @@ function renderBankList() {
   const pd = document.getElementById('po-date'); if (pd && !pd.value) pd.value = today;
   renderBankRecent();
   renderBankCheck();
+  renderPlList();
   if (document.getElementById('panel-dashboard').classList.contains('active')) renderDashboard();
 }
 
@@ -6973,6 +7011,135 @@ function saveProfitSplit() {
   syncOp('set', 'comedor/meta/profitSplit', cfg);
   btnFlash('split-save-btn', 'Saving…', 'Saved ✓', 'Save split');
   renderActivePanel();
+}
+
+// ─── PINE LABS CHARGES (monthly report → expense, comedor/plfee + comedor/pltx) ───
+// plfee/<YYYY_MM>: one row per day {d,s,c,u,f,g,p,n} = date, sales, card, upi, charges, GST in charges, paid out, payments.
+// pltx/<YYYY_MM>:  every payment once, [day,gross,charge,paid,upi?,gst] keyed by Pine Labs' transaction id — read only while
+// uploading, so a re-upload or an overlapping report can never double-count.
+// The charge is an expense (it lowers profit) but never a bank entry: the bank only ever received the net payout.
+var PL_KEY = 'comedor_plfee', PL_CAT = 'Pine Labs charges';
+function loadPlFee() { try { return JSON.parse(localStorage.getItem(PL_KEY) || '[]'); } catch (e) { return []; } }
+function plChargesInRange(from, to) { return !from || !to ? 0 : loadPlFee().reduce(function (s, r) { return s + (r.d >= from && r.d <= to ? Number(r.f) || 0 : 0); }, 0); }
+function plNum(v) { var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) ? 0 : n; }
+function plISO(v) {   // "28-Oct-26" → 2026-10-28
+  var m = /^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})/.exec(String(v == null ? '' : v).trim()); if (!m) return '';
+  var mi = MON3.indexOf(m[2].charAt(0).toUpperCase() + m[2].slice(1).toLowerCase()); if (mi < 1) return '';
+  return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + ('0' + mi).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+}
+function plRows(sheet) {   // sheet → objects keyed by the header row (the row that starts with the given first heading)
+  var rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' }), hi = -1;
+  for (var i = 0; i < rows.length && hi < 0; i++) if (String(rows[i][0]).trim() === 'Txn Date' || String(rows[i][0]).trim() === 'Total') hi = i;
+  if (hi < 0) return [];
+  var h = rows[hi].map(function (x) { return String(x).trim(); });
+  return rows.slice(hi + 1).filter(function (r) { return String(r[0]).trim(); }).map(function (r) { var o = {}; h.forEach(function (k, j) { if (k && o[k] === undefined) o[k] = r[j]; }); return o; });
+}
+async function plParse(file) {
+  if (!window.XLSX) throw new Error('Excel reader not loaded — check your connection and retry.');
+  var wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  var tx = wb.Sheets['Trxn details'] ? plRows(wb.Sheets['Trxn details']) : [];
+  if (!tx.length || tx[0]['Gross Txn Amount'] === undefined) throw new Error('This isn\'t a Pine Labs payout report. Download the "MPR" report (it has a "Trxn details" sheet) and try again.');
+  var ents = {}; tx.forEach(function (r) { ents[String(r['Merchant Billing Entity'] || '').trim()] = 1; });
+  var names = Object.keys(ents);
+  if (!names.every(function (n) { return /wolf\s*pack/i.test(n); })) throw new Error('This report is for ' + (names.join(', ') || 'another business') + ', not Wolfpack Ventures (Comedor). Nothing was saved.');
+  var sale = [], skipped = 0;
+  tx.forEach(function (r) {
+    var d = plISO(r['Txn Date']), id = String(r['Transaction Id'] || '').trim();
+    if (String(r['Trxn type']).toUpperCase() !== 'SALE' || !d || !id) { skipped++; return; }
+    var gross = plNum(r['Gross Txn Amount']), paid = plNum(r['Paid to Merchant A/c']);
+    var fee = paid > 0 ? Math.round((gross - paid) * 100) / 100 : plNum(r['Total Fee (including Taxes)']);   // what Pine Labs kept = sale − payout (older reports round the fee columns)
+    sale.push({ id: id, d: d, gross: gross, fee: fee, paid: paid, upi: String(r['Instrument Type']).toUpperCase() === 'UPI' ? 1 : 0, gst: plNum(r['Total Taxes(A+B+C)']) });
+  });
+  if (!sale.length) throw new Error('No sales found in this report.');
+  var pay = {}; (wb.Sheets['Summary report'] ? plRows(wb.Sheets['Summary report']) : []).forEach(function (r) {
+    var u = String(r['UTR No.'] || '').trim(), a = plNum(r['Final payout to ME A/C']); if (u && a) pay[u] = { a: a, d: plISO(r['Payout Date']) };
+  });
+  return { sale: sale, pay: pay, skipped: skipped };
+}
+// How many of the report's payouts are in the loaded bank statement (by reference, else amount + date).
+function plBankTie(pay) {
+  var st = bsLoad(), keys = Object.keys(pay); if (!st.length || !keys.length) return null;
+  var last = st[st.length - 1].d, found = 0, after = 0;
+  st.forEach(function (t) { if (t.d > last) last = t.d; });
+  keys.forEach(function (u) {
+    var p = pay[u];
+    if (p.d && p.d > last) { after++; return; }
+    var hit = st.some(function (t) { return t.cr && (String(t.n || '').toUpperCase().indexOf(u.toUpperCase()) >= 0 || (Math.abs(t.cr - p.a) < 0.5 && p.d && Math.abs((new Date(t.d) - new Date(p.d)) / 864e5) <= 2)); });
+    if (hit) found++;
+  });
+  return { found: found, after: after, total: keys.length, missing: keys.length - found - after };
+}
+var _plPending = null;
+async function plHandleFile(input) {
+  var file = input.files && input.files[0]; if (!file) return;
+  var msg = document.getElementById('pl-msg'), btn = document.getElementById('pl-upload-btn'), pv = document.getElementById('pl-preview');
+  if (msg) msg.innerHTML = ''; if (pv) pv.innerHTML = ''; _plPending = null;
+  if (btn) { btn.disabled = true; btn.textContent = 'Reading…'; }
+  try {
+    var parsed = await plParse(file);
+    if (!_db || !navigator.onLine) throw new Error('Connect to the internet to upload — the app checks what is already recorded so nothing counts twice.');
+    await ensureAuth();
+    var byMonth = {}; parsed.sale.forEach(function (t) { var mk = t.d.slice(0, 7).replace('-', '_'); (byMonth[mk] = byMonth[mk] || []).push(t); });
+    var months = {}, fresh = 0, dup = 0;
+    for (var mk in byMonth) {
+      var snap = await _db.ref('comedor/pltx/' + mk).once('value'), cur = snap.exists() ? snap.val() : {}, add = {};
+      byMonth[mk].forEach(function (t) { if (cur[t.id]) dup++; else { fresh++; add[t.id] = [+t.d.slice(8), Math.round(t.gross * 100) / 100, Math.round(t.fee * 100) / 100, Math.round(t.paid * 100) / 100, t.upi, Math.round(t.gst * 100) / 100]; } });
+      months[mk] = Object.assign({}, cur, add);
+    }
+    var sum = { card: 0, upi: 0, feeCard: 0, feeUpi: 0, gst: 0, paid: 0, days: {} };
+    parsed.sale.forEach(function (t) { var k = t.upi ? 'upi' : 'card'; sum[k] += t.gross; sum[t.upi ? 'feeUpi' : 'feeCard'] += t.fee; sum.gst += t.gst; sum.paid += t.paid; sum.days[t.d] = 1; });
+    var ds = Object.keys(sum.days).sort();
+    _plPending = { months: months, name: file.name || '' };
+    var fee = sum.feeCard + sum.feeUpi, sales = sum.card + sum.upi, inr = plInr, tie = plBankTie(parsed.pay), tieHtml = '';
+    if (tie) tieHtml = tie.missing > 0 ? '<div class="pl-warn">⚠ ' + tie.found + ' of ' + (tie.total - tie.after) + ' payouts found in the bank statement — ' + tie.missing + ' not found yet.</div>'
+      : '<div class="pl-ok">✓ ' + tie.found + ' of ' + (tie.total - tie.after) + ' payouts found in the bank statement, amounts identical' + (tie.after ? ' (' + tie.after + ' later than the statement)' : '') + '.</div>';
+    pv.innerHTML = '<div class="pl-sum"><div class="card-label">Report read · ' + esc(bcFmtShort(ds[0])) + ' – ' + esc(bcFmtShort(ds[ds.length - 1])) + '</div><div class="pl-big">' + inr(fee) + '</div>' +
+      '<div style="font-size:11px;color:var(--text3);">Charges taken by Pine Labs · ' + (sales ? (fee / sales * 100).toFixed(2) : '0') + '% of ' + inr(sales) + ' sales</div>' +
+      '<div style="margin-top:8px;">' + [['Card sales', sum.card], ['UPI sales', sum.upi], ['Charges on cards', sum.feeCard], ['Charges on UPI', sum.feeUpi], ['GST included in the charges', sum.gst], ['Paid out to your bank', sum.paid]].map(function (r) { return '<div class="pl-row"><span>' + r[0] + '</span><b>' + inr(r[1]) + '</b></div>'; }).join('') + '</div>' + tieHtml +
+      '<div style="font-size:11px;color:var(--text3);margin-top:8px;">' + fresh + ' new payments' + (dup ? ', ' + dup + ' already recorded (skipped)' : '') + (parsed.skipped ? ', ' + parsed.skipped + ' non-sale rows ignored' : '') + '.</div>' +
+      (fresh ? '<button id="pl-save-btn" class="btn" style="width:100%; padding:12px; margin-top:10px;" onclick="plSave()">Save charges</button>' : '<div class="pl-ok">Nothing new to save.</div>') + '</div>';
+    if (btn) { btn.disabled = false; btn.textContent = 'Upload Pine Labs report'; }
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Upload Pine Labs report'; }
+    if (msg) msg.innerHTML = '<div class="bc-err">' + esc(e && e.message || String(e)) + '</div>';
+  }
+  input.value = '';
+}
+function plInr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
+function plSave() {
+  if (!_plPending) return;
+  var cur = loadPlFee().filter(function (r) { return !_plPending.months[r.d.slice(0, 7).replace('-', '_')]; }), all = cur;
+  Object.keys(_plPending.months).forEach(function (mk) {
+    var tx = _plPending.months[mk], days = {};
+    Object.keys(tx).forEach(function (id) {
+      var t = tx[id], r = days[t[0]] = days[t[0]] || { d: mk.replace('_', '-') + '-' + ('0' + t[0]).slice(-2), s: 0, c: 0, u: 0, f: 0, g: 0, p: 0, n: 0 };
+      r.s += t[1]; r[t[4] ? 'u' : 'c'] += t[1]; r.f += t[2]; r.p += t[3]; r.g += t[5]; r.n++;
+    });
+    var rows = Object.keys(days).sort(function (a, b) { return a - b; }).map(function (k) { var r = days[k]; Object.keys(r).forEach(function (f) { if (f !== 'd' && f !== 'n') r[f] = Math.round(r[f] * 100) / 100; }); return r; });
+    all = all.concat(rows);
+    syncOp('set', 'comedor/pltx/' + mk, tx);
+    syncOp('set', 'comedor/plfee/' + mk, rows);
+  });
+  all.sort(function (a, b) { return a.d < b.d ? -1 : 1; });
+  try { localStorage.setItem(PL_KEY, JSON.stringify(all)); } catch (e) {}
+  _plPending = null;
+  btnFlash('pl-save-btn', 'Saving…', 'Saved ✓', 'Save charges');
+  setTimeout(function () { var pv = document.getElementById('pl-preview'); if (pv) pv.innerHTML = ''; }, 2200);
+  renderPlList(); renderActivePanel();
+}
+// Month by month: what was recorded, and which days with card takings in the register have no report yet (UPI straight to the bank doesn't go through Pine Labs).
+function renderPlList() {
+  var el = document.getElementById('pl-list'); if (!el) return;
+  var rows = loadPlFee(); if (!rows.length) { el.innerHTML = ''; return; }
+  var have = {}, byM = {}, lastD = rows[rows.length - 1].d;
+  rows.forEach(function (r) { have[r.d] = 1; var m = byM[r.d.slice(0, 7)] = byM[r.d.slice(0, 7)] || { s: 0, f: 0 }; m.s += r.s; m.f += r.f; if (r.d > lastD) lastD = r.d; });
+  var miss = {}; loadEntries().forEach(function (e) { if (e && e.date && e.date <= lastD && !have[e.date] && (Number(e.card) || 0) > 0) (miss[e.date.slice(0, 7)] = miss[e.date.slice(0, 7)] || []).push(e.date); });
+  el.innerHTML = '<div class="card-label" style="margin-top:14px;">What is recorded</div>' + Object.keys(byM).sort().map(function (m) {
+    var g = (miss[m] || []).sort(), f = byM[m], txt = '';
+    if (g.length) { var a = g[0], b = g[g.length - 1]; txt = g.length === 1 ? bcFmtShort(a) : bcFmtShort(a) + (g.length === (new Date(b) - new Date(a)) / 864e5 + 1 ? ' – ' : ' … ') + bcFmtShort(b); }
+    return '<div class="pl-mrow"><span>' + MON3[+m.slice(5)] + ' ' + m.slice(2, 4) + '</span><span><b>' + plInr(f.f) + '</b> <small>· ' + (f.s ? (f.f / f.s * 100).toFixed(2) : '0') + '%</small></span>' +
+      '<span class="pl-chip' + (g.length ? ' gap' : '') + '">' + (g.length ? 'Missing ' + g.length + (g.length > 1 ? ' days' : ' day') + ' · ' + esc(txt) : '✓ Recorded') + '</span></div>';
+  }).join('');
 }
 
 // ─── PET POOJA INCOME (source of truth for sales) ────────────────────────────
