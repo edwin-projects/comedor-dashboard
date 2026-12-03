@@ -16,3 +16,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 77 | 2026-12-03-5 | Expenses by category: Pine Labs charges shown as their own group, with the daily charges behind it |
 | 78 | 2026-12-03-6 | Pine Labs charges: split by payment type (charge, GST, total, each as % of sales) in the expense drill-down; upload summary only when something new is saved |
 | 79 | 2026-12-03-7 | Pine Labs split by payment type tidied into one compact table (sales, charge, GST, % taken, total row) |
+| 80 | 2026-12-03-8 | Pine Labs detail: plain prompt instead of 'Not split yet' row when types aren't recorded; no 'imported' tag on charge rows |
