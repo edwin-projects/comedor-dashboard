@@ -1324,7 +1324,7 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
   <div id="bank-form-success" style="display:none; background:rgba(76,175,125,0.1); border:1px solid rgba(76,175,125,0.3); border-radius:7px; padding:14px; font-size:13px; color:var(--text); margin-bottom:14px;"></div>
 
   <!-- Daily bank check -->
-  <div class="setcard tint-gold" id="setcard-bankcheck">
+  <div class="setcard collapsed tint-gold" id="setcard-bankcheck">
     <div class="setcard-head" onclick="toggleSet('bankcheck')"><span class="setcard-title">Daily bank check <span class="logcard-count" id="bc-badge">…</span></span><span class="setcard-chev">▾</span></div>
     <div class="setcard-body">
       <style>
@@ -1850,8 +1850,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-15';
-const APP_BUILD = 87;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-16';
+const APP_BUILD = 88;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -4657,15 +4657,16 @@ function renderExpenseCats() {
   }
   el.innerHTML = tog + ratio + '<div class="mcat-acc">' + ordered.map(([name, g], i) => {
     const subs = g.subs.sort((a, b) => b[1] - a[1]);
+    const plOnly = name === PL_CAT.toUpperCase();   // one line only: tap it and the detail opens, no second row
     return `<div class="mcat">
-      <div class="mcat-head" onclick="toggleMcat(this)">
+      <div class="mcat-head" onclick="${plOnly ? `showExpenseDrill('${PL_CAT}')` : 'toggleMcat(this)'}">
         <span class="mcat-ic">${name === PL_CAT.toUpperCase() ? '💳' : iconOf(name)}</span>
         <span class="mcat-name">${esc(name)}</span>
         <span class="mcat-share">${denom ? (g.total / denom * 100).toFixed(0) : 0}%</span>
         <span class="mcat-val">₹${Math.round(g.total).toLocaleString('en-IN')}</span>
-        <span class="mcat-chev">▸</span>
+        <span class="mcat-chev">${plOnly ? '›' : '▸'}</span>
       </div>
-      <div class="mcat-body">${subs.map(s => `<div class="mcat-sub" data-cat="${esc(s[0])}" onclick="showExpenseDrill(this.dataset.cat)"><span class="sname">${esc(s[0])}</span><span class="ssub-share">${g.total ? (s[1] / g.total * 100).toFixed(0) : 0}%</span><span class="sval">₹${Math.round(s[1]).toLocaleString('en-IN')}</span><span class="schev">›</span></div>`).join('')}</div>
+      <div class="mcat-body">${plOnly ? '' : subs.map(s => `<div class="mcat-sub" data-cat="${esc(s[0])}" onclick="showExpenseDrill(this.dataset.cat)"><span class="sname">${esc(s[0])}</span><span class="ssub-share">${g.total ? (s[1] / g.total * 100).toFixed(0) : 0}%</span><span class="sval">₹${Math.round(s[1]).toLocaleString('en-IN')}</span><span class="schev">›</span></div>`).join('')}</div>
     </div>`;
   }).join('') + '</div>';
 }

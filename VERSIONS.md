@@ -24,3 +24,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 85 | 2026-12-03-13 | Income split: card from Pine Labs, cash from register, UPI = rest of the day; only days with no register entry keep a 'Cash / UPI' row |
 | 86 | 2026-12-03-14 | Pending banners list the missing dates as tappable chips that open that day in the Cash tab; income row renamed 'Unregistered' |
 | 87 | 2026-12-03-15 | Removed the date chips under the pending banners (undo of 86's chips) |
+| 88 | 2026-12-03-16 | Bank tab opens with the daily bank check collapsed; Pine Labs row in Expenses by category opens its detail in one tap |
