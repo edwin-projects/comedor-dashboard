@@ -154,6 +154,15 @@
   .pl-mrow small { color:var(--text3); font-family:'Inter',sans-serif; font-size:10.5px; }
   .pl-err { color:var(--red); font-family:'Inter',sans-serif; font-size:12.5px; line-height:1.45; margin-top:10px; }
   .pl-tbl { margin-top:10px; }
+  .pl-kb { padding:9px 0; border-bottom:1px solid var(--border); }
+  .pl-kb-h { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-family:'Inter',sans-serif; font-size:12.5px; color:var(--text); }
+  .pl-kb-h small { display:block; color:var(--text3); font-size:10px; }
+  .pl-kb-h b { font-family:var(--num-font); font-weight:600; font-size:12.5px; white-space:nowrap; }
+  .pl-kb-g { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:6px; }
+  .pl-kb-g span { display:block; font-family:'Inter',sans-serif; font-size:9px; letter-spacing:.06em; text-transform:uppercase; color:var(--text3); }
+  .pl-kb-g b { display:block; font-family:var(--num-font); font-weight:600; font-size:12px; color:var(--text); }
+  .pl-kb-g i { display:block; font-style:normal; font-family:var(--num-font); font-size:10.5px; color:var(--text3); }
+  .pl-kb-g .pl-tot b { color:var(--red); }
   .pl-th, .pl-tr { display:grid; grid-template-columns:minmax(0,1.5fr) 1fr 0.8fr 0.7fr; gap:6px; align-items:center; font-family:'Inter',sans-serif; font-size:11.5px; padding:5px 0; }
   .pl-th { font-size:9.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--text3); border-bottom:1px solid var(--border); }
   .pl-th span:not(:first-child), .pl-tr b { text-align:right; }
@@ -1849,8 +1858,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-5';
-const APP_BUILD = 77;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-6';
+const APP_BUILD = 78;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -4720,7 +4729,7 @@ function showExpenseDrill(cat) {
   const mix = Object.keys(per).map(k => k + ' ' + inr(per[k])).join(' · ');
   document.getElementById('drill-sub').textContent =
     txns.length + (txns.length === 1 ? ' transaction · ' : ' transactions · ') + inr(total) + (mix ? '   (' + mix + ')' : '');
-  document.getElementById('drill-list').innerHTML = txns.length ? txns.map(t => {
+  document.getElementById('drill-list').innerHTML = (cat === PL_CAT ? plKindsInRange(getRange().from, getRange().to) : '') + (txns.length ? txns.map(t => {
     const badge = `<span class="cat-badge" style="${badgeCss[t.src] || ''}">${t.src}</span>`;
     const editBtn = t.edit
       ? `<button class="cat-act cat-edit" style="padding:3px 8px;font-size:11px;" onclick="closeExpenseDrill();${t.edit}">Edit</button>`
@@ -4733,7 +4742,7 @@ function showExpenseDrill(cat) {
       <div class="num red-text" style="white-space:nowrap;font-size:12.5px;">–${inr(t.amount)}</div>
       <div>${editBtn}</div>
     </div>`;
-  }).join('') : '<div class="log-empty">No transactions in this period.</div>';
+  }).join('') : '<div class="log-empty">No transactions in this period.</div>');
   document.getElementById('drill-overlay').style.display = 'block';
   document.getElementById('drill-modal').style.display = 'block';
 }
@@ -7038,6 +7047,30 @@ function saveProfitSplit() {
 var PL_KEY = 'comedor_plfee', PL_CAT = 'Pine Labs charges';
 function loadPlFee() { try { return JSON.parse(localStorage.getItem(PL_KEY) || '[]'); } catch (e) { return []; } }
 function plChargesInRange(from, to) { return !from || !to ? 0 : loadPlFee().reduce(function (s, r) { return s + (r.d >= from && r.d <= to ? Number(r.f) || 0 : 0); }, 0); }
+var PL_KINDS = ['Credit cards', 'Debit cards', 'UPI from a bank account', 'UPI paid with a credit card', 'Foreign cards', 'Prepaid / commercial cards'];
+// One block per payment type: sales, then charge (before GST), GST and the total taken — each with its % of the sales amount.
+// GST is shown separately; the charge % never includes it.
+function plKindHtml(name, v) {
+  var pc = function (a) { return v.s ? (a / v.s * 100).toFixed(2) + '%' : '—'; };
+  return '<div class="pl-kb"><div class="pl-kb-h"><span>' + esc(name) + '<small>' + v.n + ' payments</small></span><b>Sales ' + plInr(v.s) + '</b></div><div class="pl-kb-g">' +
+    '<div><span>Charge</span><b>' + plInr(v.f - v.g) + '</b><i>' + pc(v.f - v.g) + '</i></div><div><span>GST</span><b>' + plInr(v.g) + '</b><i>' + pc(v.g) + '</i></div>' +
+    '<div class="pl-tot"><span>Total taken</span><b>' + plInr(v.f) + '</b><i>' + pc(v.f) + '</i></div></div></div>';
+}
+function plKindsHtml(kinds, tot) {   // kinds: name → {n,s,f,g}, biggest first, with an all-payments block on top
+  return '<div class="pl-tbl">' + plKindHtml('All payments', tot) + Object.keys(kinds).sort(function (a, b) { return kinds[b].s - kinds[a].s; }).map(function (k) { return plKindHtml(k, kinds[k]); }).join('') + '</div>';
+}
+function plKindsInRange(from, to) {   // the same split for recorded days; payments recorded before the split existed show as "Not split yet"
+  var kinds = {}, tot = { n: 0, s: 0, f: 0, g: 0 }, sp = { n: 0, s: 0, f: 0, g: 0 };
+  loadPlFee().forEach(function (r) {
+    if (r.d < from || r.d > to) return;
+    tot.n += r.n; tot.s += r.s; tot.f += r.f; tot.g += r.g;
+    var t = { n: 0, s: 0, f: 0, g: 0 };
+    Object.keys(r.k || {}).forEach(function (i) { var a = r.k[i]; if (!a) return; var v = kinds[PL_KINDS[i]] = kinds[PL_KINDS[i]] || { n: 0, s: 0, f: 0, g: 0 }; v.n += a[0]; v.s += a[1]; v.f += a[2]; v.g += a[3]; t.n += a[0]; t.s += a[1]; t.f += a[2]; t.g += a[3]; });
+    sp.n += r.n - t.n; sp.s += r.s - t.s; sp.f += r.f - t.f; sp.g += r.g - t.g;
+  });
+  if (sp.n > 0) kinds['Not split yet — upload that report again'] = sp;
+  return plKindsHtml(kinds, tot);
+}
 function plNum(v) { var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) ? 0 : n; }
 function plISO(v) {   // "28-Oct-26" → 2026-10-28
   var m = /^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})/.exec(String(v == null ? '' : v).trim()); if (!m) return '';
@@ -7108,25 +7141,33 @@ async function plHandleFile(input) {
     if (!_db || !navigator.onLine) throw new Error('Connect to the internet to upload — the app checks what is already recorded so nothing counts twice.');
     await ensureAuth();
     var byMonth = {}; sale.forEach(function (t) { var mk = t.d.slice(0, 7).replace('-', '_'); (byMonth[mk] = byMonth[mk] || []).push(t); });
-    var months = {}, fresh = 0, dup = dupInFiles, kinds = {}, tot = { sales: 0, fee: 0, gst: 0, paid: 0 }, days = {};
+    var months = {}, fresh = 0, fill = 0, dup = dupInFiles, kinds = {}, tot = { sales: 0, fee: 0, gst: 0, paid: 0 }, days = {};
     for (var mk in byMonth) {
       var snap = await _db.ref('comedor/pltx/' + mk).once('value'), cur = snap.exists() ? snap.val() : {}, add = {};
-      byMonth[mk].forEach(function (t) { if (cur[t.id]) dup++; else { fresh++; add[t.id] = [+t.d.slice(8), Math.round(t.gross * 100) / 100, Math.round(t.fee * 100) / 100, Math.round(t.paid * 100) / 100, t.upi, Math.round(t.gst * 100) / 100]; } });
+      byMonth[mk].forEach(function (t) {
+        var old = cur[t.id];
+        if (old && old.length > 6) { dup++; return; }
+        if (old) fill++; else fresh++;   // recorded before payment types were kept: same payment, just adds its type
+        add[t.id] = [+t.d.slice(8), Math.round(t.gross * 100) / 100, Math.round(t.fee * 100) / 100, Math.round(t.paid * 100) / 100, t.upi, Math.round(t.gst * 100) / 100, PL_KINDS.indexOf(t.kind)];
+      });
       months[mk] = Object.assign({}, cur, add);
     }
-    sale.forEach(function (t) { var k = kinds[t.kind] = kinds[t.kind] || { n: 0, s: 0, f: 0 }; k.n++; k.s += t.gross; k.f += t.fee; tot.sales += t.gross; tot.fee += t.fee; tot.gst += t.gst; tot.paid += t.paid; days[t.d] = 1; });
+    sale.forEach(function (t) { var k = kinds[t.kind] = kinds[t.kind] || { n: 0, s: 0, f: 0, g: 0 }; k.n++; k.s += t.gross; k.f += t.fee; k.g += t.gst; tot.sales += t.gross; tot.fee += t.fee; tot.gst += t.gst; tot.paid += t.paid; days[t.d] = 1; });
     var ds = Object.keys(days).sort(), inr = plInr, tie = plBankTie(pay), tieHtml = '';
+    if (!fresh && !fill) {   // everything in the report is already saved: no summary, just say so
+      if (msg) msg.innerHTML += '<div class="pl-ok">✓ Already recorded — ' + dup + ' payments from ' + esc(bcFmtShort(ds[0])) + ' – ' + esc(bcFmtShort(ds[ds.length - 1])) + ' are saved. Nothing new.</div>';
+      throw null;
+    }
     _plPending = { months: months };
     if (tie) tieHtml = tie.missing > 0 ? '<div class="pl-warn">⚠ ' + tie.found + ' of ' + (tie.total - tie.after) + ' payouts found in the bank statement — ' + tie.missing + ' not found yet.</div>'
       : '<div class="pl-ok">✓ ' + tie.found + ' of ' + (tie.total - tie.after) + ' payouts found in the bank statement, amounts identical' + (tie.after ? ' (' + tie.after + ' later than the statement)' : '') + '.</div>';
     var pct = function (a, b) { return b ? (a / b * 100).toFixed(2) + '%' : '—'; };
     pv.innerHTML = '<div class="pl-sum"><div class="card-label">' + (files.length > 1 ? files.length - bad.length + ' reports read' : 'Report read') + ' · ' + esc(bcFmtShort(ds[0])) + ' – ' + esc(bcFmtShort(ds[ds.length - 1])) + '</div><div class="pl-big">' + inr(tot.fee) + '</div>' +
-      '<div style="font-size:11px;color:var(--text3);">Charges taken by Pine Labs · ' + pct(tot.fee, tot.sales) + ' of ' + inr(tot.sales) + ' sales</div>' +
-      '<div class="pl-tbl"><div class="pl-th"><span>Paid with</span><span>Sales</span><span>Charges</span><span>Rate</span></div>' +
-      Object.keys(kinds).sort(function (a, b) { return kinds[b].s - kinds[a].s; }).map(function (k) { var v = kinds[k]; return '<div class="pl-tr"><span>' + esc(k) + '<small>' + v.n + ' payments</small></span><b>' + inr(v.s) + '</b><b>' + inr(v.f) + '</b><b>' + pct(v.f, v.s) + '</b></div>'; }).join('') + '</div>' +
-      '<div style="margin-top:8px;"><div class="pl-row"><span>GST included in the charges</span><b>' + inr(tot.gst) + '</b></div><div class="pl-row"><span>Paid out to your bank</span><b>' + inr(tot.paid) + '</b></div></div>' + tieHtml +
-      '<div style="font-size:11px;color:var(--text3);margin-top:8px;">' + fresh + ' new payments' + (dup ? ', ' + dup + ' already recorded (skipped)' : '') + (skipped ? ', ' + skipped + ' non-sale rows ignored' : '') + '.</div>' +
-      (fresh ? '<button id="pl-save-btn" class="btn" style="width:100%; padding:12px; margin-top:10px;" onclick="plSave()">Save charges</button>' : '<div class="pl-ok">Nothing new to save.</div>') + '</div>';
+      '<div style="font-size:11px;color:var(--text3);">Charges taken by Pine Labs, GST included · ' + pct(tot.fee, tot.sales) + ' of ' + inr(tot.sales) + ' sales</div>' +
+      plKindsHtml(kinds, { n: sale.length, s: tot.sales, f: tot.fee, g: tot.gst }) +
+      '<div style="margin-top:8px;"><div class="pl-row"><span>Paid out to your bank</span><b>' + inr(tot.paid) + '</b></div></div>' + tieHtml +
+      '<div style="font-size:11px;color:var(--text3);margin-top:8px;">' + fresh + ' new payments' + (fill ? ', ' + fill + ' recorded earlier get their payment type added' : '') + (dup ? ', ' + dup + ' already recorded (skipped)' : '') + (skipped ? ', ' + skipped + ' non-sale rows ignored' : '') + '.</div>' +
+      '<button id="pl-save-btn" class="btn" style="width:100%; padding:12px; margin-top:10px;" onclick="plSave()">Save charges</button>' + '</div>';
   } catch (e) {
     if (e && msg) msg.innerHTML += '<div class="pl-err">' + esc(e.message || String(e)) + '</div>';
   }
@@ -7140,10 +7181,11 @@ function plSave() {
   Object.keys(_plPending.months).forEach(function (mk) {
     var tx = _plPending.months[mk], days = {};
     Object.keys(tx).forEach(function (id) {
-      var t = tx[id], r = days[t[0]] = days[t[0]] || { d: mk.replace('_', '-') + '-' + ('0' + t[0]).slice(-2), s: 0, c: 0, u: 0, f: 0, g: 0, p: 0, n: 0 };
+      var t = tx[id], r = days[t[0]] = days[t[0]] || { d: mk.replace('_', '-') + '-' + ('0' + t[0]).slice(-2), s: 0, c: 0, u: 0, f: 0, g: 0, p: 0, n: 0, k: {} };
       r.s += t[1]; r[t[4] ? 'u' : 'c'] += t[1]; r.f += t[2]; r.p += t[3]; r.g += t[5]; r.n++;
+      if (t.length > 6 && t[6] >= 0) { var q = r.k[t[6]] = r.k[t[6]] || [0, 0, 0, 0]; q[0]++; q[1] += t[1]; q[2] += t[2]; q[3] += t[5]; }
     });
-    var rows = Object.keys(days).sort(function (a, b) { return a - b; }).map(function (k) { var r = days[k]; Object.keys(r).forEach(function (f) { if (f !== 'd' && f !== 'n') r[f] = Math.round(r[f] * 100) / 100; }); return r; });
+    var rows = Object.keys(days).sort(function (a, b) { return a - b; }).map(function (k) { var r = days[k]; Object.keys(r).forEach(function (f) { if (f !== 'd' && f !== 'n' && f !== 'k') r[f] = Math.round(r[f] * 100) / 100; }); Object.keys(r.k).forEach(function (i) { r.k[i] = [r.k[i][0]].concat(r.k[i].slice(1).map(function (x) { return Math.round(x * 100) / 100; })); }); return r; });
     all = all.concat(rows);
     syncOp('set', 'comedor/pltx/' + mk, tx);
     syncOp('set', 'comedor/plfee/' + mk, rows);
