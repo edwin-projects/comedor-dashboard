@@ -18,3 +18,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 79 | 2026-12-03-7 | Pine Labs split by payment type tidied into one compact table (sales, charge, GST, % taken, total row) |
 | 80 | 2026-12-03-8 | Pine Labs detail: plain prompt instead of 'Not split yet' row when types aren't recorded; no 'imported' tag on charge rows |
 | 81 | 2026-12-03-9 | Income split: sales on days with no payment breakdown in their report shown as 'No split data', so the rows add up to total sales |
+| 82 | 2026-12-03-10 | Income split: days with no payment breakdown take card/UPI from Pine Labs and cash from the register; remainder shown as Other |

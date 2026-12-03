@@ -1850,8 +1850,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-9';
-const APP_BUILD = 81;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-10';
+const APP_BUILD = 82;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -7359,19 +7359,24 @@ function incomeInRange(from, to) { return incomeFieldInRange(from, to, 'gross');
 // shown NET of it: GST is 5/105 of the gross bill. Payments of GST to the government stay out of expenses.
 function gstOf(gross) { return (Number(gross) || 0) * 5 / 105; }
 function incomePayMixInRange(from, to) {
-  const out = { cash:0, card:0, upi:0, online:0, other:0, none:0 };   // none = sales on days whose report carries no payment breakdown
+  const out = { cash:0, card:0, upi:0, online:0, other:0, none:0 };   // none = sales on days with no payment breakdown anywhere
   if (!from || !to) return out;
-  const recs = loadIncome(); const owner = incomeDayOwner();
-  const ownedDays = {};
-  for (const d in owner) { if (d >= from && d <= to) ownedDays[owner[d]] = (ownedDays[owner[d]] || 0) + 1; }
-  const byId = {}; recs.forEach(r => byId[r.id] = r);
-  Object.keys(ownedDays).forEach(id => {
-    const r = byId[id]; if (!r) return;
-    const nd = daysInclusive(r.from, r.to); if (nd <= 0) return;
-    const scale = ownedDays[id] / nd;
-    if (!r.payMix) { out.none += (Number(r.gross) || 0) * scale; return; }
-    ['cash','card','upi','online','other'].forEach(k => { out[k] += (Number(r.payMix[k]) || 0) * scale; });
-  });
+  const byId = {}; loadIncome().forEach(r => byId[r.id] = r);
+  const owner = incomeDayOwner(), pl = {}, reg = {};
+  loadPlFee().forEach(r => { pl[r.d] = r; });
+  loadEntries().forEach(e => { if (e && e.date) reg[e.date] = e; });
+  for (const d in owner) {
+    if (d < from || d > to) continue;
+    const r = byId[owner[d]]; if (!r) continue;
+    const nd = daysInclusive(r.from, r.to); if (nd <= 0) continue;
+    if (r.payMix) { ['cash','card','upi','online','other'].forEach(k => { out[k] += (Number(r.payMix[k]) || 0) / nd; }); continue; }
+    // Report has no payment breakdown for this day: card and UPI come from the Pine Labs report, cash from the register,
+    // and whatever is left of the day's sales (delivery, vouchers) is "other". No Pine Labs report for the day → no split.
+    const g = (Number(r.gross) || 0) / nd, p = pl[d];
+    if (!p) { out.none += g; continue; }
+    const card = Math.min(p.c, g), upi = Math.min(p.u, g - card), cash = Math.max(0, Math.min(Number(reg[d] && reg[d].cash) || 0, g - card - upi));
+    out.card += card; out.upi += upi; out.cash += cash; out.other += g - card - upi - cash;
+  }
   return out;
 }
 function incomeCatsInRange(from, to) {
