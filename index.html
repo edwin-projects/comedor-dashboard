@@ -114,8 +114,6 @@
   .ds-at { opacity:0.75; font-weight:600; }
   .ds-done { color:var(--green); background:rgba(111,214,154,0.08); border-color:rgba(111,214,154,0.30); }
   .ds-pend { color:#C9A040; background:rgba(201,160,64,0.09); border-color:rgba(201,160,64,0.32); }
-  .ds-days { display:flex; flex-wrap:wrap; gap:6px; margin:-2px 0 8px; }
-  .ds-day { font-family:'Inter',sans-serif; font-size:12px; font-weight:600; padding:7px 12px; border-radius:999px; border:1px solid rgba(224,82,82,0.38); background:rgba(224,82,82,0.11); color:var(--red); cursor:pointer; }
   .ds-over { color:var(--red); background:rgba(224,82,82,0.11); border-color:rgba(224,82,82,0.38); }
   .pnl-hero { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:9px 14px 10px; margin-bottom:12px; text-align:center; }
   /* Net P/L hero — classy green/red gradient keyed to the sign of the figure. */
@@ -1852,8 +1850,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-14';
-const APP_BUILD = 86;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-15';
+const APP_BUILD = 87;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -4530,11 +4528,8 @@ function renderDailyStatus() {
   const inRange = loadEntries().filter(e => e.date && e.date >= from && e.date <= to);
   const opened  = inRange.filter(e => Number(e.opening) > 0);
   const nOpen = opened.length;
-  const salesPendDays = opened.filter(e => !(Number(e.totalSales) > 0)).map(e => e.date).sort();   // opened days with no sales yet
-  const closePendDays = opened.filter(e => e.partial).map(e => e.date).sort();
-  const nSalesPend = salesPendDays.length, nPend = closePendDays.length;
-  // Each pending day is a tap target that opens that day in the Cash tab.
-  const dayChips = ds => '<div class="ds-days">' + ds.map(d => `<button type="button" class="ds-day" onclick="openCashDay('${d}')">${dShort(d)} ▸</button>`).join('') + '</div>';
+  const nSalesPend = opened.filter(e => !(Number(e.totalSales) > 0)).length;   // opened days with no sales yet
+  const nPend = opened.filter(e => e.partial).length;
   const days = n => (n === 1 ? '1 DAY' : n + ' DAYS');
   if (nOpen === 0) {
     el.innerHTML =
@@ -4547,10 +4542,10 @@ function renderDailyStatus() {
     row('ds-done', '✓', `OPENING CASH RECORDED · ${days(nOpen)}`) +
     (nSalesPend === 0
       ? row('ds-done', '✓', `END-OF-DAY SALES RECORDED · ${days(nOpen)}`)
-      : row('ds-over', '⚠', `END-OF-DAY SALES PENDING · ${nSalesPend} OF ${days(nOpen)}`) + dayChips(salesPendDays)) +
+      : row('ds-over', '⚠', `END-OF-DAY SALES PENDING · ${nSalesPend} OF ${days(nOpen)}`)) +
     (nPend === 0
       ? row('ds-done', '✓', `CLOSING CASH COMPLETE · ${days(nOpen)}`)
-      : row('ds-over', '⚠', `CLOSING CASH PENDING · ${nPend} OF ${days(nOpen)}`) + dayChips(closePendDays));
+      : row('ds-over', '⚠', `CLOSING CASH PENDING · ${nPend} OF ${days(nOpen)}`));
 }
 
 function renderDashboard() {
