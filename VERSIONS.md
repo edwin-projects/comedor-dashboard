@@ -22,3 +22,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 83 | 2026-12-03-11 | Income split: UPI for older days from the register (Pine Labs only sees part of UPI); leftover shown as 'Unmatched', no 'Other' |
 | 84 | 2026-12-03-12 | Income split: days with no Pine Labs row use the register's card/UPI/cash instead of going unmatched |
 | 85 | 2026-12-03-13 | Income split: card from Pine Labs, cash from register, UPI = rest of the day; only days with no register entry keep a 'Cash / UPI' row |
+| 86 | 2026-12-03-14 | Pending banners list the missing dates as tappable chips that open that day in the Cash tab; income row renamed 'Unregistered' |
