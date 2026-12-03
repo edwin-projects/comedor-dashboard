@@ -1849,8 +1849,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-4';
-const APP_BUILD = 76;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-5';
+const APP_BUILD = 77;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -4624,7 +4624,7 @@ function renderExpenseCats() {
   // master at a time to show the tag-level breakdown underneath.
   const groups = {};
   entries.forEach(([tag, amt]) => {
-    const m = masterOf(tag);
+    const m = tag === PL_CAT ? PL_CAT.toUpperCase() : masterOf(tag);   // shown as its own group so the charges are easy to find
     (groups[m] = groups[m] || { total: 0, subs: [] });
     groups[m].total += amt;
     groups[m].subs.push([tag, amt]);
@@ -4658,7 +4658,7 @@ function renderExpenseCats() {
     const subs = g.subs.sort((a, b) => b[1] - a[1]);
     return `<div class="mcat">
       <div class="mcat-head" onclick="toggleMcat(this)">
-        <span class="mcat-ic">${iconOf(name)}</span>
+        <span class="mcat-ic">${name === PL_CAT.toUpperCase() ? '💳' : iconOf(name)}</span>
         <span class="mcat-name">${esc(name)}</span>
         <span class="mcat-share">${denom ? (g.total / denom * 100).toFixed(0) : 0}%</span>
         <span class="mcat-val">₹${Math.round(g.total).toLocaleString('en-IN')}</span>

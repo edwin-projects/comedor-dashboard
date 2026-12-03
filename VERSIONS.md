@@ -13,3 +13,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 74 | 2026-12-03-2 | Profit vs money and the Pine Labs shortfall card now net off the charges already recorded |
 | 75 | 2026-12-03-3 | Card/UPI settlement: 2nd and 4th Saturdays roll to Monday, like Sundays (bank holidays) |
 | 76 | 2026-12-03-4 | Pine Labs upload: pick several reports at once, rate per payment type in the summary, every month listed under a collapsible heading |
+| 77 | 2026-12-03-5 | Expenses by category: Pine Labs charges shown as their own group, with the daily charges behind it |
