@@ -12,3 +12,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 73 | 2026-12-03-1 | Pine Labs charges: upload the monthly report in the Bank tab; the charges are recorded as an expense (profit only, never the bank balance) |
 | 74 | 2026-12-03-2 | Profit vs money and the Pine Labs shortfall card now net off the charges already recorded |
 | 75 | 2026-12-03-3 | Card/UPI settlement: 2nd and 4th Saturdays roll to Monday, like Sundays (bank holidays) |
+| 76 | 2026-12-03-4 | Pine Labs upload: pick several reports at once, rate per payment type in the summary, every month listed under a collapsible heading |

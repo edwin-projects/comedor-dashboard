@@ -152,6 +152,19 @@
   .pl-mrow { display:grid; grid-template-columns:56px 1fr auto; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--border); font-family:'Inter',sans-serif; font-size:12.5px; }
   .pl-mrow b { font-family:var(--num-font); font-weight:600; }
   .pl-mrow small { color:var(--text3); font-family:'Inter',sans-serif; font-size:10.5px; }
+  .pl-err { color:var(--red); font-family:'Inter',sans-serif; font-size:12.5px; line-height:1.45; margin-top:10px; }
+  .pl-tbl { margin-top:10px; }
+  .pl-th, .pl-tr { display:grid; grid-template-columns:minmax(0,1.5fr) 1fr 0.8fr 0.7fr; gap:6px; align-items:center; font-family:'Inter',sans-serif; font-size:11.5px; padding:5px 0; }
+  .pl-th { font-size:9.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--text3); border-bottom:1px solid var(--border); }
+  .pl-th span:not(:first-child), .pl-tr b { text-align:right; }
+  .pl-tr { border-bottom:1px solid var(--border); color:var(--text2); }
+  .pl-tr b { font-family:var(--num-font); font-weight:600; color:var(--text); font-size:11.5px; }
+  .pl-tr small { display:block; color:var(--text3); font-size:9.5px; }
+  .pl-det { margin-top:14px; }
+  .pl-det summary { display:flex; justify-content:space-between; align-items:center; cursor:pointer; list-style:none; font-family:'Inter',sans-serif; font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--text3); padding:4px 0; }
+  .pl-det summary::-webkit-details-marker { display:none; }
+  .pl-det[open] .pl-chev { transform:rotate(180deg); }
+  .pl-chev { transition:transform .2s; }
   .pl-chip { font-size:10.5px; padding:2px 8px; border-radius:9px; background:rgba(111,207,151,.14); color:var(--green); white-space:nowrap; }
   .pl-chip.gap { background:rgba(227,179,65,.14); color:#E3B341; }
   .hsp-set-row { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
@@ -1440,8 +1453,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
   <div class="setcard collapsed tint-gold" id="setcard-plfee">
     <div class="setcard-head" onclick="toggleSet('plfee')"><span class="setcard-title">Pine Labs Charges</span><span class="setcard-chev">▾</span></div>
     <div class="setcard-body">
-      <p class="exp-note">Upload the monthly Pine Labs report (the .xlsx you download). The card and UPI charges Pine Labs keeps are read from it and recorded as expenses. Sending the same payments twice never counts them twice.</p>
-      <input type="file" id="pl-file" accept=".xlsx,.xls,.csv" onchange="plHandleFile(this)" style="display:none;">
+      <p class="exp-note">Upload the Pine Labs report (the .xlsx you download) — you can pick several months at once. The card and UPI charges Pine Labs keeps are read from it and recorded as expenses. Sending the same payments twice never counts them twice.</p>
+      <input type="file" id="pl-file" accept=".xlsx,.xls,.csv" multiple onchange="plHandleFile(this)" style="display:none;">
       <button id="pl-upload-btn" class="btn" style="width:100%; padding:13px; font-size:15px;" onclick="document.getElementById('pl-file').click()">Upload Pine Labs report</button>
       <div id="pl-msg"></div>
       <div id="pl-preview"></div>
@@ -1836,8 +1849,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-3';
-const APP_BUILD = 75;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-4';
+const APP_BUILD = 76;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -6531,7 +6544,7 @@ function pineShortHtml() {
     var body = keys.map(function (m) {
       var rec = recM[m] || 0, short = mon[m].exp - (mon[m].act - (adj[m] || 0)) - rec; tot += short;   // what is still short after the recorded charges
       var card = cardM[m] || 0, pct = card > 0 ? short / card * 100 : 0;
-      return '<div class="pls-r"><span class="m">' + MON3[+m.slice(5)] + '</span><span class="s">' + (rec > 0 ? inr(rec) + ' charges recorded' + (card > 0 ? ' · ' : '') : '') + (card > 0 ? pct.toFixed(1) + '% of ' + inr(card) + ' card sales' : '') + '</span><b class="' + (short <= 0 ? 'ok' : '') + '">' + (short <= 0 ? '+' + inr(short) : '−' + inr(short)) + '</b></div>';
+      return '<div class="pls-r"><span class="m">' + MON3[+m.slice(5)] + '</span><span class="s">' + (rec > 0 ? inr(rec) + ' of charges recorded' : (card > 0 ? pct.toFixed(1) + '% of ' + inr(card) + ' card sales' : '')) + '</span><b class="' + (short <= 0 ? 'ok' : '') + '">' + (short <= 0 ? '+' + inr(short) : '−' + inr(short)) + '</b></div>';
     }).join('');
     var isOpen = false; try { isOpen = localStorage.getItem('comedor_pls_open') === '1'; } catch (e) {}
     var totTxt = (tot <= 0 ? '+' : '−') + inr(tot);
@@ -7042,19 +7055,21 @@ async function plParse(file) {
   if (!window.XLSX) throw new Error('Excel reader not loaded — check your connection and retry.');
   var wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
   var tx = wb.Sheets['Trxn details'] ? plRows(wb.Sheets['Trxn details']) : [];
-  if (!tx.length || tx[0]['Gross Txn Amount'] === undefined) throw new Error('This isn\'t a Pine Labs payout report. Download the "MPR" report (it has a "Trxn details" sheet) and try again.');
+  if (!tx.length || tx[0]['Gross Txn Amount'] === undefined) throw new Error('isn\'t a Pine Labs payout report. Download the "MPR" report (it has a "Trxn details" sheet).');
   var ents = {}; tx.forEach(function (r) { ents[String(r['Merchant Billing Entity'] || '').trim()] = 1; });
   var names = Object.keys(ents);
-  if (!names.every(function (n) { return /wolf\s*pack/i.test(n); })) throw new Error('This report is for ' + (names.join(', ') || 'another business') + ', not Wolfpack Ventures (Comedor). Nothing was saved.');
+  if (!names.every(function (n) { return /wolf\s*pack/i.test(n); })) throw new Error('is for ' + (names.join(', ') || 'another business') + ', not Wolfpack Ventures (Comedor).');
   var sale = [], skipped = 0;
   tx.forEach(function (r) {
     var d = plISO(r['Txn Date']), id = String(r['Transaction Id'] || '').trim();
     if (String(r['Trxn type']).toUpperCase() !== 'SALE' || !d || !id) { skipped++; return; }
     var gross = plNum(r['Gross Txn Amount']), paid = plNum(r['Paid to Merchant A/c']);
     var fee = paid > 0 ? Math.round((gross - paid) * 100) / 100 : plNum(r['Total Fee (including Taxes)']);   // what Pine Labs kept = sale − payout (older reports round the fee columns)
-    sale.push({ id: id, d: d, gross: gross, fee: fee, paid: paid, upi: String(r['Instrument Type']).toUpperCase() === 'UPI' ? 1 : 0, gst: plNum(r['Total Taxes(A+B+C)']) });
+    var ins = String(r['Instrument Type']).toUpperCase(), foreign = String(r['Foreign/ Domestic']).toLowerCase() === 'foreign';
+    var kind = ins === 'UPI' ? (String(r['Account Type']).toUpperCase() === 'CREDIT' ? 'UPI paid with a credit card' : 'UPI from a bank account') : foreign ? 'Foreign cards' : ins === 'CREDIT CARD' ? 'Credit cards' : ins === 'DEBIT CARD' ? 'Debit cards' : 'Prepaid / commercial cards';
+    sale.push({ id: id, d: d, gross: gross, fee: fee, paid: paid, upi: ins === 'UPI' ? 1 : 0, gst: plNum(r['Total Taxes(A+B+C)']), kind: kind });
   });
-  if (!sale.length) throw new Error('No sales found in this report.');
+  if (!sale.length) throw new Error('has no sales in it.');
   var pay = {}; (wb.Sheets['Summary report'] ? plRows(wb.Sheets['Summary report']) : []).forEach(function (r) {
     var u = String(r['UTR No.'] || '').trim(), a = plNum(r['Final payout to ME A/C']); if (u && a) pay[u] = { a: a, d: plISO(r['Payout Date']) };
   });
@@ -7075,38 +7090,47 @@ function plBankTie(pay) {
 }
 var _plPending = null;
 async function plHandleFile(input) {
-  var file = input.files && input.files[0]; if (!file) return;
+  var files = Array.prototype.slice.call(input.files || []); if (!files.length) return;
   var msg = document.getElementById('pl-msg'), btn = document.getElementById('pl-upload-btn'), pv = document.getElementById('pl-preview');
   if (msg) msg.innerHTML = ''; if (pv) pv.innerHTML = ''; _plPending = null;
   if (btn) { btn.disabled = true; btn.textContent = 'Reading…'; }
   try {
-    var parsed = await plParse(file);
+    var seen = {}, sale = [], pay = {}, skipped = 0, bad = [], dupInFiles = 0;
+    for (var f = 0; f < files.length; f++) {
+      try {
+        var one = await plParse(files[f]);
+        one.sale.forEach(function (t) { if (seen[t.id]) dupInFiles++; else { seen[t.id] = 1; sale.push(t); } });
+        Object.keys(one.pay).forEach(function (u) { pay[u] = one.pay[u]; }); skipped += one.skipped;
+      } catch (e) { bad.push((files[f].name || 'File') + ' ' + (e && e.message || e)); }
+    }
+    if (bad.length && msg) msg.innerHTML = bad.map(function (b) { return '<div class="pl-err">Skipped: ' + esc(b) + '</div>'; }).join('');
+    if (!sale.length) { if (!bad.length && msg) msg.innerHTML = '<div class="pl-err">No sales found.</div>'; throw null; }
     if (!_db || !navigator.onLine) throw new Error('Connect to the internet to upload — the app checks what is already recorded so nothing counts twice.');
     await ensureAuth();
-    var byMonth = {}; parsed.sale.forEach(function (t) { var mk = t.d.slice(0, 7).replace('-', '_'); (byMonth[mk] = byMonth[mk] || []).push(t); });
-    var months = {}, fresh = 0, dup = 0;
+    var byMonth = {}; sale.forEach(function (t) { var mk = t.d.slice(0, 7).replace('-', '_'); (byMonth[mk] = byMonth[mk] || []).push(t); });
+    var months = {}, fresh = 0, dup = dupInFiles, kinds = {}, tot = { sales: 0, fee: 0, gst: 0, paid: 0 }, days = {};
     for (var mk in byMonth) {
       var snap = await _db.ref('comedor/pltx/' + mk).once('value'), cur = snap.exists() ? snap.val() : {}, add = {};
       byMonth[mk].forEach(function (t) { if (cur[t.id]) dup++; else { fresh++; add[t.id] = [+t.d.slice(8), Math.round(t.gross * 100) / 100, Math.round(t.fee * 100) / 100, Math.round(t.paid * 100) / 100, t.upi, Math.round(t.gst * 100) / 100]; } });
       months[mk] = Object.assign({}, cur, add);
     }
-    var sum = { card: 0, upi: 0, feeCard: 0, feeUpi: 0, gst: 0, paid: 0, days: {} };
-    parsed.sale.forEach(function (t) { var k = t.upi ? 'upi' : 'card'; sum[k] += t.gross; sum[t.upi ? 'feeUpi' : 'feeCard'] += t.fee; sum.gst += t.gst; sum.paid += t.paid; sum.days[t.d] = 1; });
-    var ds = Object.keys(sum.days).sort();
-    _plPending = { months: months, name: file.name || '' };
-    var fee = sum.feeCard + sum.feeUpi, sales = sum.card + sum.upi, inr = plInr, tie = plBankTie(parsed.pay), tieHtml = '';
+    sale.forEach(function (t) { var k = kinds[t.kind] = kinds[t.kind] || { n: 0, s: 0, f: 0 }; k.n++; k.s += t.gross; k.f += t.fee; tot.sales += t.gross; tot.fee += t.fee; tot.gst += t.gst; tot.paid += t.paid; days[t.d] = 1; });
+    var ds = Object.keys(days).sort(), inr = plInr, tie = plBankTie(pay), tieHtml = '';
+    _plPending = { months: months };
     if (tie) tieHtml = tie.missing > 0 ? '<div class="pl-warn">⚠ ' + tie.found + ' of ' + (tie.total - tie.after) + ' payouts found in the bank statement — ' + tie.missing + ' not found yet.</div>'
       : '<div class="pl-ok">✓ ' + tie.found + ' of ' + (tie.total - tie.after) + ' payouts found in the bank statement, amounts identical' + (tie.after ? ' (' + tie.after + ' later than the statement)' : '') + '.</div>';
-    pv.innerHTML = '<div class="pl-sum"><div class="card-label">Report read · ' + esc(bcFmtShort(ds[0])) + ' – ' + esc(bcFmtShort(ds[ds.length - 1])) + '</div><div class="pl-big">' + inr(fee) + '</div>' +
-      '<div style="font-size:11px;color:var(--text3);">Charges taken by Pine Labs · ' + (sales ? (fee / sales * 100).toFixed(2) : '0') + '% of ' + inr(sales) + ' sales</div>' +
-      '<div style="margin-top:8px;">' + [['Card sales', sum.card], ['UPI sales', sum.upi], ['Charges on cards', sum.feeCard], ['Charges on UPI', sum.feeUpi], ['GST included in the charges', sum.gst], ['Paid out to your bank', sum.paid]].map(function (r) { return '<div class="pl-row"><span>' + r[0] + '</span><b>' + inr(r[1]) + '</b></div>'; }).join('') + '</div>' + tieHtml +
-      '<div style="font-size:11px;color:var(--text3);margin-top:8px;">' + fresh + ' new payments' + (dup ? ', ' + dup + ' already recorded (skipped)' : '') + (parsed.skipped ? ', ' + parsed.skipped + ' non-sale rows ignored' : '') + '.</div>' +
+    var pct = function (a, b) { return b ? (a / b * 100).toFixed(2) + '%' : '—'; };
+    pv.innerHTML = '<div class="pl-sum"><div class="card-label">' + (files.length > 1 ? files.length - bad.length + ' reports read' : 'Report read') + ' · ' + esc(bcFmtShort(ds[0])) + ' – ' + esc(bcFmtShort(ds[ds.length - 1])) + '</div><div class="pl-big">' + inr(tot.fee) + '</div>' +
+      '<div style="font-size:11px;color:var(--text3);">Charges taken by Pine Labs · ' + pct(tot.fee, tot.sales) + ' of ' + inr(tot.sales) + ' sales</div>' +
+      '<div class="pl-tbl"><div class="pl-th"><span>Paid with</span><span>Sales</span><span>Charges</span><span>Rate</span></div>' +
+      Object.keys(kinds).sort(function (a, b) { return kinds[b].s - kinds[a].s; }).map(function (k) { var v = kinds[k]; return '<div class="pl-tr"><span>' + esc(k) + '<small>' + v.n + ' payments</small></span><b>' + inr(v.s) + '</b><b>' + inr(v.f) + '</b><b>' + pct(v.f, v.s) + '</b></div>'; }).join('') + '</div>' +
+      '<div style="margin-top:8px;"><div class="pl-row"><span>GST included in the charges</span><b>' + inr(tot.gst) + '</b></div><div class="pl-row"><span>Paid out to your bank</span><b>' + inr(tot.paid) + '</b></div></div>' + tieHtml +
+      '<div style="font-size:11px;color:var(--text3);margin-top:8px;">' + fresh + ' new payments' + (dup ? ', ' + dup + ' already recorded (skipped)' : '') + (skipped ? ', ' + skipped + ' non-sale rows ignored' : '') + '.</div>' +
       (fresh ? '<button id="pl-save-btn" class="btn" style="width:100%; padding:12px; margin-top:10px;" onclick="plSave()">Save charges</button>' : '<div class="pl-ok">Nothing new to save.</div>') + '</div>';
-    if (btn) { btn.disabled = false; btn.textContent = 'Upload Pine Labs report'; }
   } catch (e) {
-    if (btn) { btn.disabled = false; btn.textContent = 'Upload Pine Labs report'; }
-    if (msg) msg.innerHTML = '<div class="bc-err">' + esc(e && e.message || String(e)) + '</div>';
+    if (e && msg) msg.innerHTML += '<div class="pl-err">' + esc(e.message || String(e)) + '</div>';
   }
+  if (btn) { btn.disabled = false; btn.textContent = 'Upload Pine Labs report'; }
   input.value = '';
 }
 function plInr(n) { return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN'); }
@@ -7131,19 +7155,31 @@ function plSave() {
   setTimeout(function () { var pv = document.getElementById('pl-preview'); if (pv && !_plPending) pv.innerHTML = ''; }, 2200);   // not if the next report is already showing
   renderPlList(); renderActivePanel();
 }
-// Month by month: what was recorded, and which days with card takings in the register have no report yet (UPI straight to the bank doesn't go through Pine Labs).
+// Every month since the register began: recorded, or which days with card takings in the register have no report yet
+// (UPI straight to the bank doesn't go through Pine Labs). The heading says how many months are still incomplete.
 function renderPlList() {
   var el = document.getElementById('pl-list'); if (!el) return;
-  var rows = loadPlFee(); if (!rows.length) { el.innerHTML = ''; return; }
-  var have = {}, byM = {}, lastD = rows[rows.length - 1].d;
+  var rows = loadPlFee(), have = {}, byM = {}, lastD = rows.length ? rows[rows.length - 1].d : '';
   rows.forEach(function (r) { have[r.d] = 1; var m = byM[r.d.slice(0, 7)] = byM[r.d.slice(0, 7)] || { s: 0, f: 0 }; m.s += r.s; m.f += r.f; if (r.d > lastD) lastD = r.d; });
-  var miss = {}; loadEntries().forEach(function (e) { if (e && e.date && e.date <= lastD && !have[e.date] && (Number(e.card) || 0) > 0) (miss[e.date.slice(0, 7)] = miss[e.date.slice(0, 7)] || []).push(e.date); });
-  el.innerHTML = '<div class="card-label" style="margin-top:14px;">What is recorded</div>' + Object.keys(byM).sort().map(function (m) {
-    var g = (miss[m] || []).sort(), f = byM[m], txt = '';
-    if (g.length) { var a = g[0], b = g[g.length - 1]; txt = g.length === 1 ? bcFmtShort(a) : bcFmtShort(a) + (g.length === (new Date(b) - new Date(a)) / 864e5 + 1 ? ' – ' : ' … ') + bcFmtShort(b); }
-    return '<div class="pl-mrow"><span>' + MON3[+m.slice(5)] + ' ' + m.slice(2, 4) + '</span><span><b>' + plInr(f.f) + '</b> <small>· ' + (f.s ? (f.f / f.s * 100).toFixed(2) : '0') + '%</small></span>' +
-      '<span class="pl-chip' + (g.length ? ' gap' : '') + '">' + (g.length ? 'Missing ' + g.length + (g.length > 1 ? ' days' : ' day') + ' · ' + esc(txt) : '✓ Recorded') + '</span></div>';
+  var miss = {}, first = '';
+  loadEntries().forEach(function (e) {
+    if (!e || !e.date || !(Number(e.card) > 0)) return;
+    if (!first || e.date < first) first = e.date;
+    if (!have[e.date] && e.date <= (lastD || e.date)) (miss[e.date.slice(0, 7)] = miss[e.date.slice(0, 7)] || []).push(e.date);
+  });
+  if (!first) { el.innerHTML = ''; return; }
+  var cur = todayLocalISO().slice(0, 7), list = [], done = 0;
+  for (var m = first.slice(0, 7); m <= cur; m = isoAdd(m + '-15', 30).slice(0, 7)) list.push(m);
+  var body = list.map(function (m) {
+    var g = (miss[m] || []).sort(), f = byM[m], gap = '';
+    if (f && g.length) { var a = g[0], b = g[g.length - 1]; gap = 'Missing ' + g.length + (g.length > 1 ? ' days' : ' day') + ' · ' + bcFmtShort(a) + (g.length === (new Date(b) - new Date(a)) / 864e5 + 1 ? ' – ' : ' … ') + bcFmtShort(b); }
+    else if (!f && m < cur) gap = 'Not uploaded';
+    if (f && !gap) done++;
+    return '<div class="pl-mrow"><span>' + MON3[+m.slice(5)] + ' ' + m.slice(2, 4) + '</span><span>' + (f ? '<b>' + plInr(f.f) + '</b> <small>· ' + (f.s ? (f.f / f.s * 100).toFixed(2) : '0') + '%</small>' : '<small>—</small>') + '</span>' +
+      '<span class="pl-chip' + (gap ? ' gap' : '') + '">' + (gap ? esc(gap) : (f ? '✓ Recorded' : 'Not yet')) + '</span></div>';
   }).join('');
+  var late = list.filter(function (m) { return m < cur; }).length, short = late - list.filter(function (m) { return m < cur && byM[m] && !(miss[m] || []).length; }).length;
+  el.innerHTML = '<details class="pl-det"' + (short ? ' open' : '') + '><summary><span>' + (short ? short + ' of ' + late + ' months incomplete' : 'All ' + late + ' months recorded') + '</span><span class="pl-chev">▾</span></summary>' + body + '</details>';
 }
 
 // ─── PET POOJA INCOME (source of truth for sales) ────────────────────────────
