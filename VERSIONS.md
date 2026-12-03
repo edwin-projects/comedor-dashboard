@@ -21,3 +21,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 82 | 2026-12-03-10 | Income split: days with no payment breakdown take card/UPI from Pine Labs and cash from the register; remainder shown as Other |
 | 83 | 2026-12-03-11 | Income split: UPI for older days from the register (Pine Labs only sees part of UPI); leftover shown as 'Unmatched', no 'Other' |
 | 84 | 2026-12-03-12 | Income split: days with no Pine Labs row use the register's card/UPI/cash instead of going unmatched |
+| 85 | 2026-12-03-13 | Income split: card from Pine Labs, cash from register, UPI = rest of the day; only days with no register entry keep a 'Cash / UPI' row |
