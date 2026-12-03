@@ -1850,8 +1850,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-8';
-const APP_BUILD = 80;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-9';
+const APP_BUILD = 81;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -5945,6 +5945,7 @@ function renderPnlBank() {
         { k:'UPI',    v:_pm.upi,    pct:pctTxt(_pm.upi,    ppIncome), order:3 },
         { k:'Online', v:_pm.online, pct:pctTxt(_pm.online, ppIncome), order:4 },
         { k:'Other',  v:_pm.other,  pct:pctTxt(_pm.other,  ppIncome), order:5 },
+        { k:'No split data', v:_pm.none, pct:pctTxt(_pm.none, ppIncome), dim:true, order:5.5 },
       ]
     : (regTot ? [{ k:'UPI/Card', v:incNon, pct:pctTxt(incNon,ppIncome), order:1 }, { k:'Cash', v:incCash, pct:pctTxt(incCash,ppIncome), order:2 }] : []);
   const sEl = document.getElementById('pnl-summary');
@@ -7358,16 +7359,17 @@ function incomeInRange(from, to) { return incomeFieldInRange(from, to, 'gross');
 // shown NET of it: GST is 5/105 of the gross bill. Payments of GST to the government stay out of expenses.
 function gstOf(gross) { return (Number(gross) || 0) * 5 / 105; }
 function incomePayMixInRange(from, to) {
-  const out = { cash:0, card:0, upi:0, online:0, other:0 };
+  const out = { cash:0, card:0, upi:0, online:0, other:0, none:0 };   // none = sales on days whose report carries no payment breakdown
   if (!from || !to) return out;
   const recs = loadIncome(); const owner = incomeDayOwner();
   const ownedDays = {};
   for (const d in owner) { if (d >= from && d <= to) ownedDays[owner[d]] = (ownedDays[owner[d]] || 0) + 1; }
   const byId = {}; recs.forEach(r => byId[r.id] = r);
   Object.keys(ownedDays).forEach(id => {
-    const r = byId[id]; if (!r || !r.payMix) return;
+    const r = byId[id]; if (!r) return;
     const nd = daysInclusive(r.from, r.to); if (nd <= 0) return;
     const scale = ownedDays[id] / nd;
+    if (!r.payMix) { out.none += (Number(r.gross) || 0) * scale; return; }
     ['cash','card','upi','online','other'].forEach(k => { out[k] += (Number(r.payMix[k]) || 0) * scale; });
   });
   return out;
