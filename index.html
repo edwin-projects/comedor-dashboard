@@ -154,20 +154,12 @@
   .pl-mrow small { color:var(--text3); font-family:'Inter',sans-serif; font-size:10.5px; }
   .pl-err { color:var(--red); font-family:'Inter',sans-serif; font-size:12.5px; line-height:1.45; margin-top:10px; }
   .pl-tbl { margin-top:10px; }
-  .pl-kb { padding:9px 0; border-bottom:1px solid var(--border); }
-  .pl-kb-h { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-family:'Inter',sans-serif; font-size:12.5px; color:var(--text); }
-  .pl-kb-h small { display:block; color:var(--text3); font-size:10px; }
-  .pl-kb-h b { font-family:var(--num-font); font-weight:600; font-size:12.5px; white-space:nowrap; }
-  .pl-kb-g { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:6px; }
-  .pl-kb-g span { display:block; font-family:'Inter',sans-serif; font-size:9px; letter-spacing:.06em; text-transform:uppercase; color:var(--text3); }
-  .pl-kb-g b { display:block; font-family:var(--num-font); font-weight:600; font-size:12px; color:var(--text); }
-  .pl-kb-g i { display:block; font-style:normal; font-family:var(--num-font); font-size:10.5px; color:var(--text3); }
-  .pl-kb-g .pl-tot b { color:var(--red); }
-  .pl-th, .pl-tr { display:grid; grid-template-columns:minmax(0,1.5fr) 1fr 0.8fr 0.7fr; gap:6px; align-items:center; font-family:'Inter',sans-serif; font-size:11.5px; padding:5px 0; }
-  .pl-th { font-size:9.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--text3); border-bottom:1px solid var(--border); }
+  .pl-th, .pl-tr { display:grid; grid-template-columns:minmax(0,1.3fr) 1.1fr .9fr .7fr .8fr; gap:6px; align-items:center; font-family:'Inter',sans-serif; font-size:11.5px; padding:5px 0; }
+  .pl-th { font-size:9px; letter-spacing:.04em; text-transform:uppercase; color:var(--text3); border-bottom:1px solid var(--border); }
   .pl-th span:not(:first-child), .pl-tr b { text-align:right; }
   .pl-tr { border-bottom:1px solid var(--border); color:var(--text2); }
   .pl-tr b { font-family:var(--num-font); font-weight:600; color:var(--text); font-size:11.5px; }
+  .pl-trt { border-bottom:0; border-top:1px solid var(--border); } .pl-trt, .pl-trt span { color:var(--text); font-weight:600; }
   .pl-tr small { display:block; color:var(--text3); font-size:9.5px; }
   .pl-det { margin-top:14px; }
   .pl-det summary { display:flex; justify-content:space-between; align-items:center; cursor:pointer; list-style:none; font-family:'Inter',sans-serif; font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--text3); padding:4px 0; }
@@ -1858,8 +1850,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-6';
-const APP_BUILD = 78;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-03-7';
+const APP_BUILD = 79;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -7050,14 +7042,16 @@ function plChargesInRange(from, to) { return !from || !to ? 0 : loadPlFee().redu
 var PL_KINDS = ['Credit cards', 'Debit cards', 'UPI from a bank account', 'UPI paid with a credit card', 'Foreign cards', 'Prepaid / commercial cards'];
 // One block per payment type: sales, then charge (before GST), GST and the total taken — each with its % of the sales amount.
 // GST is shown separately; the charge % never includes it.
-function plKindHtml(name, v) {
-  var pc = function (a) { return v.s ? (a / v.s * 100).toFixed(2) + '%' : '—'; };
-  return '<div class="pl-kb"><div class="pl-kb-h"><span>' + esc(name) + '<small>' + v.n + ' payments</small></span><b>Sales ' + plInr(v.s) + '</b></div><div class="pl-kb-g">' +
-    '<div><span>Charge</span><b>' + plInr(v.f - v.g) + '</b><i>' + pc(v.f - v.g) + '</i></div><div><span>GST</span><b>' + plInr(v.g) + '</b><i>' + pc(v.g) + '</i></div>' +
-    '<div class="pl-tot"><span>Total taken</span><b>' + plInr(v.f) + '</b><i>' + pc(v.f) + '</i></div></div></div>';
+function plKindHtml(name, v, cls) {
+  return '<div class="pl-tr' + (cls || '') + '"><span>' + esc(name) + '<small>' + v.n + ' payments</small></span><b>' + plInr(v.s) + '</b><b>' + plInr(v.f - v.g) + '</b><b>' + plInr(v.g) + '</b><b>' + (v.s ? (v.f / v.s * 100).toFixed(2) + '%' : '—') + '</b></div>';
 }
-function plKindsHtml(kinds, tot) {   // kinds: name → {n,s,f,g}, biggest first, with an all-payments block on top
-  return '<div class="pl-tbl">' + plKindHtml('All payments', tot) + Object.keys(kinds).sort(function (a, b) { return kinds[b].s - kinds[a].s; }).map(function (k) { return plKindHtml(k, kinds[k]); }).join('') + '</div>';
+function plKindsHtml(kinds, tot) {   // kinds: name → {n,s,f,g}, biggest first; one line each, the total last
+  var nosplit = 'Not split yet', sp = kinds[nosplit];
+  var names = Object.keys(kinds).filter(function (k) { return k !== nosplit; }).sort(function (a, b) { return kinds[b].s - kinds[a].s; });
+  return '<div class="pl-tbl"><div class="pl-th"><span>Paid with</span><span>Sales</span><span>Charge</span><span>GST</span><span>% taken</span></div>' +
+    names.map(function (k) { return plKindHtml(k, kinds[k]); }).join('') + (sp ? plKindHtml(nosplit, sp) : '') + plKindHtml('Total', tot, ' pl-trt') +
+    (sp ? '<div style="font-size:10.5px;color:var(--text3);margin-top:6px;">“Not split yet”: upload those reports again to split them by type.</div>' : '') +
+    '<div style="font-size:10.5px;color:var(--text3);margin-top:4px;">% taken = charge + GST as a share of sales.</div></div>';
 }
 function plKindsInRange(from, to) {   // the same split for recorded days; payments recorded before the split existed show as "Not split yet"
   var kinds = {}, tot = { n: 0, s: 0, f: 0, g: 0 }, sp = { n: 0, s: 0, f: 0, g: 0 };
@@ -7068,7 +7062,7 @@ function plKindsInRange(from, to) {   // the same split for recorded days; payme
     Object.keys(r.k || {}).forEach(function (i) { var a = r.k[i]; if (!a) return; var v = kinds[PL_KINDS[i]] = kinds[PL_KINDS[i]] || { n: 0, s: 0, f: 0, g: 0 }; v.n += a[0]; v.s += a[1]; v.f += a[2]; v.g += a[3]; t.n += a[0]; t.s += a[1]; t.f += a[2]; t.g += a[3]; });
     sp.n += r.n - t.n; sp.s += r.s - t.s; sp.f += r.f - t.f; sp.g += r.g - t.g;
   });
-  if (sp.n > 0) kinds['Not split yet — upload that report again'] = sp;
+  if (sp.n > 0) kinds['Not split yet'] = sp;
   return plKindsHtml(kinds, tot);
 }
 function plNum(v) { var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) ? 0 : n; }

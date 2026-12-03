@@ -15,3 +15,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 76 | 2026-12-03-4 | Pine Labs upload: pick several reports at once, rate per payment type in the summary, every month listed under a collapsible heading |
 | 77 | 2026-12-03-5 | Expenses by category: Pine Labs charges shown as their own group, with the daily charges behind it |
 | 78 | 2026-12-03-6 | Pine Labs charges: split by payment type (charge, GST, total, each as % of sales) in the expense drill-down; upload summary only when something new is saved |
+| 79 | 2026-12-03-7 | Pine Labs split by payment type tidied into one compact table (sales, charge, GST, % taken, total row) |
