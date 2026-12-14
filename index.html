@@ -1850,8 +1850,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-03-16';
-const APP_BUILD = 88;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-14-1';
+const APP_BUILD = 89;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -8518,7 +8518,7 @@ function bcCompute() {
     var amt = t.dr || t.cr;
     if (amt <= 1) { res.ignored++; return; }                       // ₹1 bank test transfers
     if (t.dr) bd.push({ t: t, d: t.d, amt: t.dr });
-    else if (/NEFT RETURN|(^|\s)REV\//i.test(t.n)) brev.push({ t: t, d: t.d, amt: t.cr });
+    else if (/NEFT RETURN|(^|[\s\/-])REV\//i.test(t.n)) brev.push({ t: t, d: t.d, amt: t.cr });
     else if (/UPI\/CR/i.test(t.n) && !/PINE LABS|HDFC0000240/i.test(t.n)) bupi.push(t);   // a person paying by UPI: a guest, or a refund from someone we paid
     else if (bcDigitalCredit(t)) bdig.push(t);
     else if (/CASH DEPOSIT/i.test(t.n)) bdep.push({ t: t, d: t.d, amt: t.cr });
@@ -8589,6 +8589,18 @@ function bcCompute() {
     if (sub) { sub.idx.forEach(function (k) { use[k].used = true; }); res.matched++; res.matchedItems.push({ d: a.d, amt: a.amt, title: ((a.cat ? a.cat + ' · ' : '') + (a.desc || '')).slice(0, 60) + ' (paid as ' + sub.idx.length + ' transfers)' }); } else adLeft2.push(a);
   });
   var bcLeft = matchPass(ac, bc, 5, 'Money in (capital)'), depLeft = matchPass(adep, bdep, 5, 'Cash deposit');
+  // Money that went out and came straight back changes neither the bank balance nor the profit, so it is not raised:
+  // an unmatched payment and an unmatched credit of the same amount within 10 days cancel when the credit says it is a
+  // return/reversal/refund or comes from the same payee.
+  bc.forEach(function (c) {
+    if (c.used) return;
+    var back = /RETURN|REFUND|REVERS|(^|[\s\/-])REV\/|CHARGEBACK/i.test(c.t.n), who = bcPayee(c.t.n).toUpperCase();
+    for (var i = 0; i < bd.length; i++) {
+      var o = bd[i]; if (o.used || Math.abs(o.amt - c.amt) >= 0.5 || o.d > c.d || bcDaysBetween(o.d, c.d) > 10) continue;
+      if (!back && !(who && who === bcPayee(o.t.n).toUpperCase())) continue;
+      o.used = c.used = true; res.ignored += 2; return;
+    }
+  });
   var unBD = bd.filter(function (b) { return !b.used; }), unBC = bc.filter(function (b) { return !b.used; }), unDEP = bdep.filter(function (b) { return !b.used; });
 
   var add = function (kind, key, date, amt, title, sub, extra) {
