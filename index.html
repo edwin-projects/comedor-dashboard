@@ -114,6 +114,15 @@
   .ds-at { opacity:0.75; font-weight:600; }
   .ds-done { color:var(--green); background:rgba(111,214,154,0.08); border-color:rgba(111,214,154,0.30); }
   .ds-pend { color:#C9A040; background:rgba(201,160,64,0.09); border-color:rgba(201,160,64,0.32); }
+  .chg-banner { cursor:pointer; margin-top:8px; }
+  .chg-it { padding:12px 2px; border-top:1px dashed var(--border); font-family:'Inter',sans-serif; }
+  .chg-top { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+  .chg-top b { font-size:13px; color:var(--text); }
+  .chg-top small { font-size:10.5px; color:var(--text3); white-space:nowrap; }
+  .chg-by { font-size:11px; color:var(--text3); margin:2px 0 6px; }
+  .chg-ln { font-size:12.5px; color:var(--text2); padding:1px 0; font-family:var(--num-font); }
+  .chg-btns { display:flex; gap:8px; margin-top:8px; }
+  .chg-btns .btn { flex:1; padding:9px 14px; font-size:12.5px; }
   .ds-over { color:var(--red); background:rgba(224,82,82,0.11); border-color:rgba(224,82,82,0.38); }
   .pnl-hero { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:9px 14px 10px; margin-bottom:12px; text-align:center; }
   /* Net P/L hero — classy green/red gradient keyed to the sign of the figure. */
@@ -1106,6 +1115,7 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
   </div>
 
   <div id="daily-status" class="daily-status"></div>
+  <div id="chg-banner"></div>
 
   <div class="section-title" style="margin-top:0;">Profit &amp; Loss</div>
   <div id="pnl-summary" style="margin-bottom:8px;"></div>
@@ -1834,7 +1844,7 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 <div id="drill-modal" style="display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:1001;width:min(500px,calc(100vw - 32px));background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,0.45);padding:18px;box-sizing:border-box;max-height:88vh;overflow:auto;">
   <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:4px;">
     <div>
-      <div style="font-family:'Inter',sans-serif;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;font-size:13px;color:var(--text2);">Expense detail</div>
+      <div id="drill-kicker" style="font-family:'Inter',sans-serif;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;font-size:13px;color:var(--text2);">Expense detail</div>
       <div id="drill-title" style="font-size:15px;color:var(--text);font-weight:600;margin-top:3px;"></div>
     </div>
     <button onclick="closeExpenseDrill()" aria-label="Close" style="flex:0 0 auto;background:rgba(255,255,255,0.05);border:1px solid var(--border);color:var(--text2);border-radius:8px;padding:6px 11px;font-size:15px;cursor:pointer;">✕</button>
@@ -1850,8 +1860,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-14-1';
-const APP_BUILD = 89;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-19-1';
+const APP_BUILD = 90;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -2246,6 +2256,18 @@ function initFirebase() {
       localStorage.setItem('comedor_bankcov', JSON.stringify(mergePending('comedor/bankcov/', snap.exists() ? Object.values(snap.val()) : [], x => String(x.f) + '_' + String(x.t))));
       renderActivePanel();
     }, onErr('bankcov'));
+    _db.ref('comedor/changes').on('value', snap => {
+      const m = snap.exists() ? snap.val() : {};
+      obLoad().forEach(o => { if (o.path.indexOf('comedor/changes/') === 0) { const k = o.path.slice(16); if (o.kind === 'set' && o.val) m[k] = o.val; else delete m[k]; } });
+      localStorage.setItem(CHG_KEY, JSON.stringify(Object.values(m)));
+      renderActivePanel();
+    }, onErr('changes'));
+    _db.ref('comedor/chgack').on('value', snap => {
+      const m = snap.exists() ? snap.val() : {};
+      obLoad().forEach(o => { if (o.path.indexOf('comedor/chgack/') === 0) { const k = o.path.slice(15); if (o.kind === 'set' && o.val) m[k] = o.val; else delete m[k]; } });
+      localStorage.setItem(CHGACK_KEY, JSON.stringify(m));
+      renderActivePanel();
+    }, onErr('chgack'));
     _db.ref('comedor/bankchk').on('value', snap => {
       const m = snap.exists() ? snap.val() : {};
       obLoad().forEach(o => { if (o.path.indexOf('comedor/bankchk/') === 0) { const k = o.path.slice(16); if (o.kind === 'set' && o.val) m[k] = o.val; else delete m[k]; } });
@@ -3988,6 +4010,7 @@ function _shortTime(dtStr) {
   return m[1] + ':' + m[2] + (ap ? ' ' + ap : '');
 }
 function saveEntry(entry) {
+  try { chgWatchCash(entry); } catch (e) {}
   if (entry && Array.isArray(entry.expenses)) {
     entry = Object.assign({}, entry, { expenses: entry.expenses.map(x => {
       const p = {};
@@ -4553,6 +4576,7 @@ function renderDashboard() {
   if (_ms && _ms.options.length <= 1) { try { populateMonthFilter(); } catch (e) {} }
   renderPeriodLabel();
   try { renderDailyStatus(); } catch (e) { console.warn('Daily status render failed:', e); }
+  try { renderChgBanner(); } catch (e) { console.warn('Change banner render failed:', e); }
   // Each section is isolated: one bad record (e.g. a legacy entry missing a
   // date) can never blank or freeze the whole dashboard — worst case a single
   // tile shows a soft error and the rest still renders.
@@ -4717,6 +4741,7 @@ function showExpenseDrill(cat) {
   const total = txns.reduce((s, t) => s + t.amount, 0);
   const badgeCss = { Cash: 'background:rgba(126,200,227,0.16);color:#7ec8e3;', Bank: 'background:rgba(201,160,64,0.18);color:var(--accent2);', Direct: 'background:rgba(143,190,147,0.16);color:var(--green);', Ledger: 'background:rgba(255,255,255,0.06);color:var(--text3);' };
   const d = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
+  document.getElementById('drill-kicker').textContent = 'Expense detail';
   document.getElementById('drill-title').textContent = cat;
   const per = {}; txns.forEach(t => { per[t.src] = (per[t.src] || 0) + t.amount; });
   const mix = Object.keys(per).map(k => k + ' ' + inr(per[k])).join(' · ');
@@ -5083,6 +5108,7 @@ function saveCashEditModal() {
     const list = loadEntries().filter(e => e.date !== _cashEditOrig);
     localStorage.setItem('comedor_entries', JSON.stringify(list));
     if (_db) syncOp('remove', 'comedor/entries/' + _cashEditOrig.replace(/-/g, '_'));
+    try { chgPush('cash', 'edit', date, 'Cash register · ' + _fmtDay(_cashEditOrig), ['Whole day moved to ' + _fmtDay(date)]); } catch (e) {}
   }
   const rec = Object.assign({}, orig, { date, opening, cash, upi, card, totalSales, expenses: filled, totalExpenses, closing, editedBy: me, editedAt: new Date().toLocaleString('en-IN') });
   saveEntry(rec);
@@ -5097,6 +5123,7 @@ function deleteEntry(date) {
   if (!canEditCash(entry.addedBy)) { alert('Only ' + (entry.addedBy || 'the person who added this') + ' or a partner can delete this entry.'); return; }
   const when = new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
   if (!confirm('Delete the cash register entry for ' + when + '? This removes that day\'s record.')) return;
+  try { chgWatchCashDelete(entry); } catch (e) {}
   const list = loadEntries().filter(e => e.date !== date);
   localStorage.setItem('comedor_entries', JSON.stringify(list));
   if (_db) syncOp('remove', 'comedor/entries/' + date.replace(/-/g, '_'));
@@ -6353,6 +6380,7 @@ function submitCapital() {
 }
 
 function saveBankExpense(entry) {
+  try { chgWatchBank(entry); } catch (e) {}
   const patch = {};
   ['category', 'desc', 'partner'].forEach(k => { if (typeof entry[k] === 'string') patch[k] = entry[k].toUpperCase(); });
   entry = Object.assign({}, entry, patch);
@@ -6705,6 +6733,7 @@ function submitPayout() {
 
 function deleteBankExpense(id) {
   if (!confirm('Delete this bank entry?')) return;
+  try { chgWatchBankDelete(loadBankEntries().find(function (b) { return b.id === id; })); } catch (e) {}
   const list = loadBankEntries().filter(b => b.id !== id);
   localStorage.setItem('comedor_bank', JSON.stringify(list));
   if (_db) syncOp('remove', 'comedor/bank_expenses/' + id);
@@ -7033,6 +7062,105 @@ function saveProfitSplit() {
   renderActivePanel();
 }
 
+// ─── CHANGE WATCH — nothing is blocked, but a change made after the fact shows up for the partners ───
+// A cash day edited/deleted/entered late, a bank entry edited or deleted after it was a day old (or by someone other than
+// who added it), or a deleted sales report is written to comedor/changes with what it was and what it became.
+// Partners see it as "needs a look" until a partner who did not make the change taps "Known". The tick is comedor/chgack.
+var CHG_KEY = 'comedor_changes', CHGACK_KEY = 'comedor_chgack';
+function chgLoad() { try { return JSON.parse(localStorage.getItem(CHG_KEY) || '[]'); } catch (e) { return []; } }
+function chgAcks() { try { return JSON.parse(localStorage.getItem(CHGACK_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function chgMe() { return (currentUser && currentUser.name) || ''; }
+function chgIsPartner(n) { return getUsers().some(function (u) { return u.role === 'partner' && u.active !== false && String(u.name).toLowerCase() === String(n || '').toLowerCase(); }); }
+function chgSame(a, b) { return !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase(); }
+function chgPush(kind, action, ref, title, lines) {
+  if (!currentUser || !(lines && lines.length)) return;
+  var rec = { id: 'c' + Date.now() + Math.floor(Math.random() * 1000), kind: kind, action: action, ref: ref, title: title, by: chgMe(), at: new Date().toISOString(), lines: lines };
+  var l = chgLoad(); l.push(rec); try { localStorage.setItem(CHG_KEY, JSON.stringify(l)); } catch (e) {}
+  if (_db) syncOp('set', 'comedor/changes/' + rec.id, rec);
+}
+function chgCashDiff(a, b) {
+  var L = [];
+  [['opening', 'Opening cash'], ['cash', 'Cash sales'], ['upi', 'UPI sales'], ['card', 'Card sales'], ['closing', 'Closing cash']].forEach(function (p) {
+    var x = Math.round(Number(a[p[0]]) || 0), y = Math.round(Number(b[p[0]]) || 0); if (x !== y) L.push(p[1] + ' ' + plInr(x) + ' → ' + plInr(y));
+  });
+  var key = function (x) { return String(x.category || '').toUpperCase() + ' · ' + String(x.desc || '').toUpperCase() + ' · ' + plInr(parseFloat(x.amount) || 0); };
+  var ca = {}, cb = {};
+  (a.expenses || []).forEach(function (x) { ca[key(x)] = (ca[key(x)] || 0) + 1; });
+  (b.expenses || []).forEach(function (x) { cb[key(x)] = (cb[key(x)] || 0) + 1; });
+  Object.keys(ca).forEach(function (k) { for (var i = 0; i < ca[k] - (cb[k] || 0); i++) L.push('Expense removed: ' + k); });
+  Object.keys(cb).forEach(function (k) { for (var i = 0; i < cb[k] - (ca[k] || 0); i++) L.push('Expense added: ' + k); });
+  return L;
+}
+// Called by saveEntry before it writes. Today's own entries are normal work; anything on an older day is watched.
+function chgWatchCash(entry) {
+  if (!currentUser || !entry || !entry.date) return;
+  var today = todayLocalISO(); if (entry.date >= today) return;
+  var prior = loadEntries().find(function (e) { return e.date === entry.date; }), title = 'Cash register · ' + _fmtDay(entry.date), late = today > isoAdd(entry.date, 1);
+  if (!prior) { if (late) chgPush('cash', 'late', entry.date, title, ['Day entered late: sales ' + plInr(entry.totalSales) + ', expenses ' + plInr(entry.totalExpenses)]); return; }
+  if (!late && (!prior.addedBy || chgSame(prior.addedBy, chgMe()))) return;
+  chgPush('cash', 'edit', entry.date, title, chgCashDiff(prior, entry));
+}
+function chgWatchCashDelete(entry) {
+  if (!entry || entry.date >= todayLocalISO()) return;
+  chgPush('cash', 'delete', entry.date, 'Cash register · ' + _fmtDay(entry.date), ['Whole day deleted: sales ' + plInr(entry.totalSales) + ' (cash ' + plInr(entry.cash) + ' · UPI ' + plInr(entry.upi) + ' · card ' + plInr(entry.card) + '), expenses ' + plInr(entry.totalExpenses) + ', closing ' + plInr(entry.closing)]);
+}
+// A bank entry's age comes from its id ("b" + the millisecond it was created); older ids fall back to the payment date.
+function chgBankStale(b) {
+  var m = /^b(\d{13})/.exec(String(b && b.id || '')), made = m ? new Date(+m[1]) : null;
+  var iso = made ? made.toISOString().slice(0, 10) : (b && b.date) || ''; return !!iso && todayLocalISO() > isoAdd(iso, 1);
+}
+function chgBankDiff(a, b) {
+  var L = []; [['date', 'Date'], ['category', 'Category'], ['desc', 'Details'], ['partner', 'Partner']].forEach(function (p) {
+    var x = String(a[p[0]] || '').toUpperCase(), y = String(b[p[0]] || '').toUpperCase(); if (x !== y) L.push(p[1] + ' ' + (x || '—') + ' → ' + (y || '—'));
+  });
+  if (Math.round(Number(a.amount) || 0) !== Math.round(Number(b.amount) || 0)) L.unshift('Amount ' + plInr(a.amount) + ' → ' + plInr(b.amount));
+  return L;
+}
+function chgBankLabel(b) { return 'Bank entry · ' + (b.category || b.desc || '—'); }
+function chgWatchBank(entry) {
+  if (!currentUser || !entry) return;
+  var prior = loadBankEntries().find(function (b) { return b.id === entry.id; }); if (!prior) return;
+  if (!chgBankStale(prior) && (!prior.addedBy || chgSame(prior.addedBy, chgMe()))) return;
+  chgPush('bank', 'edit', entry.id, chgBankLabel(prior), chgBankDiff(prior, entry));
+}
+function chgWatchBankDelete(b) {
+  if (!b || !currentUser) return;
+  if (!chgBankStale(b) && (!b.addedBy || chgSame(b.addedBy, chgMe()))) return;
+  chgPush('bank', 'delete', b.id, chgBankLabel(b), ['Deleted: ' + plInr(b.amount) + ' on ' + _fmtDay(b.date) + ' · ' + (b.desc || '—') + (b.addedBy ? ' (entered by ' + b.addedBy + ')' : '')]);
+}
+// What needs a partner's look, newest first (the stored changes without a tick).
+function chgOpen() {
+  var ak = chgAcks(); return chgLoad().filter(function (c) { return c && !ak[c.id]; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+}
+function chgCanTick(c) { return !!currentUser && chgIsPartner(chgMe()) && !chgSame(c.by, chgMe()); }
+function chgTick(id) {
+  var a = chgAcks(); a[id] = { by: chgMe(), at: new Date().toISOString() };
+  try { localStorage.setItem(CHGACK_KEY, JSON.stringify(a)); } catch (e) {}
+  if (_db) syncOp('set', 'comedor/chgack/' + id, a[id]);
+  showChanges(); renderChgBanner();
+}
+function renderChgBanner() {
+  var el = document.getElementById('chg-banner'); if (!el) return;
+  var n = chgOpen().length;
+  el.innerHTML = (n && currentUser && roleCaps(currentUser.role).people) ? '<div class="ds-row ds-over chg-banner" onclick="showChanges()"><span class="ds-ic">⚠</span><span class="ds-tx">' + n + (n === 1 ? ' CHANGE NEEDS A LOOK' : ' CHANGES NEED A LOOK') + ' ▸</span></div>' : '';
+}
+function showChanges() {
+  var items = chgOpen(), me = chgMe();
+  document.getElementById('drill-kicker').textContent = 'Needs a look';
+  document.getElementById('drill-title').textContent = items.length ? items.length + ' open' : 'All clear';
+  document.getElementById('drill-sub').textContent = 'Changes made after the day closed, deleted records and late entries. A partner who did not make the change taps Known.';
+  var when = function (iso) { try { return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }); } catch (e) { return iso; } };
+  var verb = { edit: 'Changed', delete: 'Deleted', late: 'Entered late' };
+  document.getElementById('drill-list').innerHTML = items.length ? items.map(function (c) {
+    var open = c.kind === 'cash' && c.action !== 'delete' ? '<button class="bridge-btn" onclick="closeExpenseDrill();openCashDay(\'' + c.ref + '\')">Open day</button>' : '';
+    var tick = chgCanTick(c) ? '<button class="btn" onclick="chgTick(\'' + c.id + '\')">Known ✓</button>' : '<span style="font-size:11px;color:var(--text3);align-self:center;">' + (chgIsPartner(me) ? 'Another partner must tick this' : 'A partner must tick this') + '</span>';
+    return '<div class="chg-it"><div class="chg-top"><b>' + esc(c.title) + '</b><small>' + (verb[c.action] || c.action) + '</small></div><div class="chg-by">' + esc(c.by || '—') + ' · ' + esc(when(c.at)) + '</div>' +
+      (c.lines || []).map(function (l) { return '<div class="chg-ln">' + esc(l) + '</div>'; }).join('') + '<div class="chg-btns">' + tick + open + '</div></div>';
+  }).join('') : '<div class="log-empty">Nothing to check ✓</div>';
+  document.getElementById('drill-overlay').style.display = 'block';
+  document.getElementById('drill-modal').style.display = 'block';
+}
+
 // ─── PINE LABS CHARGES (monthly report → expense, comedor/plfee + comedor/pltx) ───
 // plfee/<YYYY_MM>: one row per day {d,s,c,u,f,g,p,n} = date, sales, card, upi, charges, GST in charges, paid out, payments.
 // pltx/<YYYY_MM>:  every payment once, [day,gross,charge,paid,upi?,gst] keyed by Pine Labs' transaction id — read only while
@@ -7300,6 +7428,7 @@ function saveIncomeRecord(rec) {
   if (_db) syncOp('set', 'comedor/income/' + rec.id, rec);
 }
 function deleteIncomeRecord(id) {
+  try { var r = loadIncome().find(function (x) { return x.id === id; }); if (r) chgPush('income', 'delete', id, 'Sales report · ' + r.from + (r.to !== r.from ? ' to ' + r.to : ''), ['Deleted sales report: ' + plInr(r.gross) + ' gross, uploaded by ' + (r.uploadedBy || '—')]); } catch (e) {}
   localStorage.setItem('comedor_income', JSON.stringify(loadIncome().filter(r => r.id !== id)));
   if (_db) syncOp('remove', 'comedor/income/' + id);
 }
