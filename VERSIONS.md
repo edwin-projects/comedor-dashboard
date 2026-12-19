@@ -29,3 +29,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 90 | 2026-12-19-1 | Change watch: edits to closed days, late entries, deleted cash days / bank entries / sales reports are logged and shown to partners as "needs a look" until another partner ticks them |
 | 91 | 2026-12-19-2 | Change watch: days where the register's cash/card/UPI differ from Pet Pooja's split (or the register is empty) are listed for partners to look at |
 | 92 | 2026-12-19-3 | Change watch: partner money in / out, whenever added, edited or deleted, goes to the other partner to tick |
+| 93 | 2026-12-19-4 | Change watch: a vendor paid directly by a partner (adds to their capital) also goes to the other partner to tick |
