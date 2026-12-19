@@ -1860,8 +1860,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-19-2';
-const APP_BUILD = 91;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-19-3';
+const APP_BUILD = 92;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -7064,6 +7064,7 @@ function saveProfitSplit() {
 
 // ─── CHANGE WATCH — nothing is blocked, but a change made after the fact shows up for the partners ───
 // (Stage two also lists days where the register disagrees with Pet Pooja — see chgPpMismatches.)
+// Partner money in / out is shown to the other partner the moment it is added, edited or deleted.
 // A cash day edited/deleted/entered late, a bank entry edited or deleted after it was a day old (or by someone other than
 // who added it), or a deleted sales report is written to comedor/changes with what it was and what it became.
 // Partners see it as "needs a look" until a partner who did not make the change taps "Known". The tick is comedor/chgack.
@@ -7118,14 +7119,24 @@ function chgBankDiff(a, b) {
   return L;
 }
 function chgBankLabel(b) { return 'Bank entry · ' + (b.category || b.desc || '—'); }
+// Partner money in (capital) and out (drawings) is always put to the other partner, new, edited or deleted, whatever its age.
+function chgPartnerMoney(b) { return !!(b && (b.capital || b.payout)); }
+function chgPartnerTitle(b) { return 'Partner money ' + (b.capital ? 'in' : 'out') + ' · ' + (b.partner || '—'); }
 function chgWatchBank(entry) {
   if (!currentUser || !entry) return;
-  var prior = loadBankEntries().find(function (b) { return b.id === entry.id; }); if (!prior) return;
+  var prior = loadBankEntries().find(function (b) { return b.id === entry.id; });
+  if (chgPartnerMoney(entry) || chgPartnerMoney(prior)) {
+    if (!prior) { chgPush('partner', 'add', entry.id, chgPartnerTitle(entry), [plInr(entry.amount) + ' on ' + _fmtDay(entry.date) + (entry.desc ? ' · ' + entry.desc : '') + (entry.payout ? ' (' + (entry.source === 'cash' ? 'from the cash drawer' : 'from the bank') + ')' : '')]); return; }
+    var L = chgBankDiff(prior, entry); if (!!prior.capital !== !!entry.capital || !!prior.payout !== !!entry.payout) L.push('Type ' + chgPartnerTitle(prior) + ' → ' + chgPartnerTitle(entry));
+    chgPush('partner', 'edit', entry.id, chgPartnerTitle(entry), L); return;
+  }
+  if (!prior) return;
   if (!chgBankStale(prior) && (!prior.addedBy || chgSame(prior.addedBy, chgMe()))) return;
   chgPush('bank', 'edit', entry.id, chgBankLabel(prior), chgBankDiff(prior, entry));
 }
 function chgWatchBankDelete(b) {
   if (!b || !currentUser) return;
+  if (chgPartnerMoney(b)) { chgPush('partner', 'delete', b.id, chgPartnerTitle(b), ['Deleted: ' + plInr(b.amount) + ' on ' + _fmtDay(b.date) + (b.desc ? ' · ' + b.desc : '')]); return; }
   if (!chgBankStale(b) && (!b.addedBy || chgSame(b.addedBy, chgMe()))) return;
   chgPush('bank', 'delete', b.id, chgBankLabel(b), ['Deleted: ' + plInr(b.amount) + ' on ' + _fmtDay(b.date) + ' · ' + (b.desc || '—') + (b.addedBy ? ' (entered by ' + b.addedBy + ')' : '')]);
 }
@@ -7174,7 +7185,7 @@ function showChanges() {
   document.getElementById('drill-title').textContent = items.length ? items.length + ' open' : 'All clear';
   document.getElementById('drill-sub').textContent = 'Changes made after the day closed, deleted records and late entries. A partner who did not make the change taps Known. Days where the register and Pet Pooja differ appear here too.';
   var when = function (iso) { try { return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }); } catch (e) { return iso; } };
-  var verb = { edit: 'Changed', delete: 'Deleted', late: 'Entered late', mismatch: 'Does not match' };
+  var verb = { edit: 'Changed', delete: 'Deleted', late: 'Entered late', mismatch: 'Does not match', add: 'New' };
   document.getElementById('drill-list').innerHTML = items.length ? items.map(function (c) {
     var open = (c.kind === 'cash' || c.kind === 'pp') && c.action !== 'delete' ? '<button class="bridge-btn" onclick="closeExpenseDrill();openCashDay(\'' + c.ref + '\')">Open day</button>' : '';
     var tick = chgCanTick(c) ? '<button class="btn" onclick="chgTick(\'' + c.id + '\')">Known ✓</button>' : '<span style="font-size:11px;color:var(--text3);align-self:center;">' + (chgIsPartner(me) ? 'Another partner must tick this' : 'A partner must tick this') + '</span>';
