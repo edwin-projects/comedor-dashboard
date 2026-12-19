@@ -27,3 +27,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 88 | 2026-12-03-16 | Bank tab opens with the daily bank check collapsed; Pine Labs row in Expenses by category opens its detail in one tap |
 | 89 | 2026-12-14-1 | Bank check: a payment and a same-amount return/reversal/refund credit cancel and are no longer flagged (also fixes 'IMPS-OPM/REV/…' not being read as a reversal) |
 | 90 | 2026-12-19-1 | Change watch: edits to closed days, late entries, deleted cash days / bank entries / sales reports are logged and shown to partners as "needs a look" until another partner ticks them |
+| 91 | 2026-12-19-2 | Change watch: days where the register's cash/card/UPI differ from Pet Pooja's split (or the register is empty) are listed for partners to look at |

@@ -1860,8 +1860,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-19-1';
-const APP_BUILD = 90;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-19-2';
+const APP_BUILD = 91;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -7063,6 +7063,7 @@ function saveProfitSplit() {
 }
 
 // ─── CHANGE WATCH — nothing is blocked, but a change made after the fact shows up for the partners ───
+// (Stage two also lists days where the register disagrees with Pet Pooja — see chgPpMismatches.)
 // A cash day edited/deleted/entered late, a bank entry edited or deleted after it was a day old (or by someone other than
 // who added it), or a deleted sales report is written to comedor/changes with what it was and what it became.
 // Partners see it as "needs a look" until a partner who did not make the change taps "Known". The tick is comedor/chgack.
@@ -7128,9 +7129,32 @@ function chgWatchBankDelete(b) {
   if (!chgBankStale(b) && (!b.addedBy || chgSame(b.addedBy, chgMe()))) return;
   chgPush('bank', 'delete', b.id, chgBankLabel(b), ['Deleted: ' + plInr(b.amount) + ' on ' + _fmtDay(b.date) + ' · ' + (b.desc || '—') + (b.addedBy ? ' (entered by ' + b.addedBy + ')' : '')]);
 }
-// What needs a partner's look, newest first (the stored changes without a tick).
+// Days where the register's cash / card / UPI differ from Pet Pooja's own split for that day (Pet Pooja is the one source staff
+// don't type into), or Pet Pooja has sales and the register has none. Worked out fresh every time, so it can't be edited away;
+// a tick belongs to the exact figures, so a later change to either side brings the flag back.
+function chgPpMismatches() {
+  var today = todayLocalISO(), cut = isoAdd(today, -1), byId = {}, reg = {}, out = [], ak = chgAcks();
+  loadIncome().forEach(function (r) { byId[r.id] = r; }); loadEntries().forEach(function (e) { reg[e.date] = e; });
+  var owner = incomeDayOwner(), rd = function (v) { return Math.round(Number(v) || 0); };
+  Object.keys(owner).sort().forEach(function (d) {
+    if (d >= cut) return;   // yesterday may still be closing
+    var r = byId[owner[d]]; if (!r || !r.payMix || r.from !== r.to) return;
+    var pm = r.payMix, ppTot = rd(pm.cash) + rd(pm.card) + rd(pm.upi) + rd(pm.online) + rd(pm.other); if (ppTot <= 0) return;
+    var e = reg[d], L = [], nums = [];
+    if (!e || !(Number(e.totalSales) > 0)) { L.push('Pet Pooja shows ' + plInr(ppTot) + ' of sales; the cash register has nothing for this day'); nums.push(0); }
+    else [['cash', 'Cash'], ['card', 'Card'], ['upi', 'UPI']].forEach(function (k) {
+      var a = rd(e[k[0]]), b = rd(pm[k[0]]); nums.push(a, b);
+      if (Math.abs(a - b) > 1) L.push(k[1] + ': register ' + plInr(a) + ' · Pet Pooja ' + plInr(b) + ' (' + (a > b ? '+' : '−') + plInr(Math.abs(a - b)) + ')');
+    });
+    if (!L.length) return;
+    var key = 'pp_' + d.replace(/-/g, '') + '_' + nums.join('_');
+    if (!ak[key]) out.push({ id: key, kind: 'pp', action: 'mismatch', ref: d, title: 'Register ≠ Pet Pooja · ' + _fmtDay(d), by: '', at: d + 'T23:59:00', lines: L });
+  });
+  return out;
+}
+// What needs a partner's look, newest first: stored changes without a tick, plus today's Pet Pooja mismatches.
 function chgOpen() {
-  var ak = chgAcks(); return chgLoad().filter(function (c) { return c && !ak[c.id]; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
+  var ak = chgAcks(); return chgLoad().filter(function (c) { return c && !ak[c.id]; }).concat(chgPpMismatches()).sort(function (a, b) { return a.at < b.at ? 1 : -1; });
 }
 function chgCanTick(c) { return !!currentUser && chgIsPartner(chgMe()) && !chgSame(c.by, chgMe()); }
 function chgTick(id) {
@@ -7142,19 +7166,19 @@ function chgTick(id) {
 function renderChgBanner() {
   var el = document.getElementById('chg-banner'); if (!el) return;
   var n = chgOpen().length;
-  el.innerHTML = (n && currentUser && roleCaps(currentUser.role).people) ? '<div class="ds-row ds-over chg-banner" onclick="showChanges()"><span class="ds-ic">⚠</span><span class="ds-tx">' + n + (n === 1 ? ' CHANGE NEEDS A LOOK' : ' CHANGES NEED A LOOK') + ' ▸</span></div>' : '';
+  el.innerHTML = (n && currentUser && roleCaps(currentUser.role).people) ? '<div class="ds-row ds-over chg-banner" onclick="showChanges()"><span class="ds-ic">⚠</span><span class="ds-tx">' + n + (n === 1 ? ' THING NEEDS A LOOK' : ' THINGS NEED A LOOK') + ' ▸</span></div>' : '';
 }
 function showChanges() {
   var items = chgOpen(), me = chgMe();
   document.getElementById('drill-kicker').textContent = 'Needs a look';
   document.getElementById('drill-title').textContent = items.length ? items.length + ' open' : 'All clear';
-  document.getElementById('drill-sub').textContent = 'Changes made after the day closed, deleted records and late entries. A partner who did not make the change taps Known.';
+  document.getElementById('drill-sub').textContent = 'Changes made after the day closed, deleted records and late entries. A partner who did not make the change taps Known. Days where the register and Pet Pooja differ appear here too.';
   var when = function (iso) { try { return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }); } catch (e) { return iso; } };
-  var verb = { edit: 'Changed', delete: 'Deleted', late: 'Entered late' };
+  var verb = { edit: 'Changed', delete: 'Deleted', late: 'Entered late', mismatch: 'Does not match' };
   document.getElementById('drill-list').innerHTML = items.length ? items.map(function (c) {
-    var open = c.kind === 'cash' && c.action !== 'delete' ? '<button class="bridge-btn" onclick="closeExpenseDrill();openCashDay(\'' + c.ref + '\')">Open day</button>' : '';
+    var open = (c.kind === 'cash' || c.kind === 'pp') && c.action !== 'delete' ? '<button class="bridge-btn" onclick="closeExpenseDrill();openCashDay(\'' + c.ref + '\')">Open day</button>' : '';
     var tick = chgCanTick(c) ? '<button class="btn" onclick="chgTick(\'' + c.id + '\')">Known ✓</button>' : '<span style="font-size:11px;color:var(--text3);align-self:center;">' + (chgIsPartner(me) ? 'Another partner must tick this' : 'A partner must tick this') + '</span>';
-    return '<div class="chg-it"><div class="chg-top"><b>' + esc(c.title) + '</b><small>' + (verb[c.action] || c.action) + '</small></div><div class="chg-by">' + esc(c.by || '—') + ' · ' + esc(when(c.at)) + '</div>' +
+    return '<div class="chg-it"><div class="chg-top"><b>' + esc(c.title) + '</b><small>' + (verb[c.action] || c.action) + '</small></div><div class="chg-by">' + (c.kind === 'pp' ? 'Checked automatically against Pet Pooja' : esc(c.by || '—') + ' · ' + esc(when(c.at))) + '</div>' +
       (c.lines || []).map(function (l) { return '<div class="chg-ln">' + esc(l) + '</div>'; }).join('') + '<div class="chg-btns">' + tick + open + '</div></div>';
   }).join('') : '<div class="log-empty">Nothing to check ✓</div>';
   document.getElementById('drill-overlay').style.display = 'block';
