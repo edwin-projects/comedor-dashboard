@@ -81,6 +81,23 @@ const tests = {
       is('three years listed', await p.evaluate(() => [...document.querySelectorAll('#dash-month optgroup')].map(o => o.label)), ['FY 2028–29', 'FY 2027–28', 'FY 2026–27', 'FY 2025–26']);
     });
   },
+  async profitCheck() {
+    const gap = p => p.evaluate(() => ({ s: document.querySelector('.bridge-s').textContent, d: document.querySelector('.bridge-d').textContent, before: [...document.querySelectorAll('.bridge-l')].filter(l => /Left over from/.test(l.textContent)).map(l => l.querySelector('b').textContent) }));
+    await at('2027-04-01T09:00:00+05:30', '2027-03-31', async p => {
+      await show(p, 'month'); const g = await gap(p);
+      is('1 April: still counting the old year to 31 March', [g.s, g.d], ['since 1 Nov 2026 · counted to 31 Mar (today not closed yet)', '₹0 · matches']);
+    });
+    await at('2027-04-10T12:00:00+05:30', '2027-04-09', async p => {
+      await show(p, 'month'); let g = await gap(p);
+      is('new year starts afresh and matches', [g.s, g.d, g.before], ['since 1 Apr 2027 · counted to 9 Apr (today not closed yet)', '₹0 · matches', []]);
+      // an unrecorded ₹700 leaves the bank in each year
+      g = await p.evaluate(() => { const miss = (d, a) => { let l = JSON.parse(lsGet('comedor_bank')); l.find(b => b.id === 'v' + d).amount -= a; lsSet('comedor_bank', JSON.stringify(l)); }; miss('2027-02-10', 700); miss('2027-04-06', 300); renderDashboard(); return [bridgeAt('2027-04-09').diff, bridgeAt('2027-03-31').diff]; });
+      is('gaps stay in their own year', g, [-300, -700]);
+      is('last year’s gap is still on the card', (await gap(p)).before, ['−₹700']);
+      is('Pine Labs rows', await p.evaluate(() => [...document.querySelectorAll('.pls-r .m')].map(x => x.textContent)), ['FY 2026–27', 'Apr']);
+      is('causes add up on both sides of 31 March', await p.evaluate(() => { const c = bridgeAt('2027-04-09'), w = bridgeWhy(c); return [Math.round(w.B), Math.round(w.A + w.B + w.C + w.D) === c.diff]; }), [0, true]);
+    });
+  },
 };
 (async () => {
   browser = await chromium.launch();

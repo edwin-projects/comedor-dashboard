@@ -234,7 +234,7 @@
   .pls-tot { font-family:var(--num-font); font-weight:600; font-size:16px; color:var(--red); white-space:nowrap; }
   .pls.open .bridge-chev { transform:rotate(180deg); }
   .pls-body { display:none; padding:0 14px 12px; } .pls.open .pls-body { display:block; }
-  .pls-r { display:grid; grid-template-columns:40px minmax(0,1fr) auto; gap:8px; align-items:baseline; padding:8px 0; border-top:1px solid var(--border); font-family:'Inter',sans-serif; font-size:12px; }
+  .pls-r { display:grid; grid-template-columns:minmax(40px,auto) minmax(0,1fr) auto; gap:8px; align-items:baseline; padding:8px 0; border-top:1px solid var(--border); font-family:'Inter',sans-serif; font-size:12px; }
   .pls-r .m { color:var(--text); font-weight:600; } .pls-r .s { color:var(--text3); font-size:10.5px; }
   .pls-r b { font-family:var(--num-font); font-weight:600; font-size:13px; color:var(--red); white-space:nowrap; }
   .pls-r b.ok { color:var(--green); }
@@ -1864,8 +1864,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-24-2';
-const APP_BUILD = 96;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-24-3';
+const APP_BUILD = 97;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -6484,13 +6484,15 @@ function computeBankSplit() {
 
 // ─── PROFIT vs MONEY ────────────────────────────────────────────────────────
 // Does the profit we report turn into money we can see? Formula only, from what is recorded:
-//   money we should have = money on the day before BRIDGE_START
+//   money we should have = money on the day before the start
 //                        + net profit (sales − GST − expenses)
 //                        + GST held (GST in sales − GST payments recorded)
 //                        + partner money put in (capital + partner-direct spend) − partner withdrawals
 //   money we do have     = bank + cash + card/UPI still on its way
-// Any difference is shown exactly (no tolerance); the day-by-day trail shows where it opened.
-var BRIDGE_START = '2026-11-01';
+// Any difference is shown exactly (no tolerance). The check starts afresh every 1 April from the money really there on
+// 31 March; what the year before left unexplained stays on the card as its own line.
+var BRIDGE_FIRST = '2026-11-01';
+function bridgeStartFor(D) { var y = fyRange(fyOf(D)).from; return y > BRIDGE_FIRST ? y : BRIDGE_FIRST; }
 function bridgeBankAt(D) {
   var pos = bcStatementPosition(); if (!pos) return null;
   var st = bsLoad(), lastRow = st.length ? st[st.length - 1].d : '';
@@ -6527,7 +6529,7 @@ function bridgePendingAt(D) {
   loadEntries().forEach(function (e) {
     if (!e || !e.date || e.date > D) return;
     var dig = (Number(e.upi) || 0) + (Number(e.card) || 0);
-    if (dig && digitalSettleISO(e.date) > cut) p += dig - (e.date >= BRIDGE_START ? Math.min(dig, plFee[e.date] || 0) : 0);   // Pine Labs keeps its charge before paying out
+    if (dig && digitalSettleISO(e.date) > cut) p += dig - (e.date >= BRIDGE_FIRST ? Math.min(dig, plFee[e.date] || 0) : 0);   // Pine Labs keeps its charge before paying out
   });
   return p;
 }
@@ -6536,16 +6538,17 @@ function bridgeMoneyAt(D) {
   var cash = bridgeCashAt(D), pend = bridgePendingAt(D);
   return { bank: bank, cash: cash, pending: pend, total: bank + cash + pend };
 }
-function bridgeAt(D, openMoney) {
-  var t = pnlTotalsFor(BRIDGE_START, D), gstPaid = 0, putIn = 0, out = 0;
+function bridgeAt(D) {
+  var start = bridgeStartFor(D), openMoney = bridgeMoneyAt(isoAdd(start, -1)); if (!openMoney) return null;
+  var t = pnlTotalsFor(start, D), gstPaid = 0, putIn = 0, out = 0;
   loadBankEntries().forEach(function (b) {
-    if (b.date < BRIDGE_START || b.date > D) return;
+    if (b.date < start || b.date > D) return;
     var a = Number(b.amount) || 0;
     if (b.capital) putIn += a; else if (b.direct) putIn += a; else if (b.payout) out += a; else if (isPassThruTax(b)) gstPaid += a;
   });
   var should = openMoney.total + t.net + (t.gst - gstPaid) + putIn - out;
   var have = bridgeMoneyAt(D); if (!have) return null;
-  return { t: t, gstPaid: gstPaid, putIn: putIn, out: out, open: openMoney, should: should, have: have, diff: Math.round(have.total - should) };
+  return { start: start, t: t, gstPaid: gstPaid, putIn: putIn, out: out, open: openMoney, should: should, have: have, diff: Math.round(have.total - should) };
 }
 
 // Why is there a difference? Splits it into causes using only recorded data, so it always adds up:
@@ -6555,11 +6558,11 @@ function bridgeAt(D, openMoney) {
 //  D  anything left over
 function bridgeWhy(cur) {
   var res = bcCompute(); if (!res || res.empty || !res.tally) return null;
-  var O = isoAdd(BRIDGE_START, -1), L = res.last, today = todayLocalISO(), rows = res.tally.rows || {};
+  var start = cur.start, O = isoAdd(start, -1), L = res.last, today = todayLocalISO(), rows = res.tally.rows || {};
   var byD = {}; loadEntries().forEach(function (e) { if (e && e.date) byD[e.date] = e; });
   // A — sales Pet Pooja has, register doesn't
   var missing = [], A_sales = 0, A_recv = 0;
-  for (var d = BRIDGE_START; d < today; d = isoAdd(d, 1)) {
+  for (var d = start; d < today; d = isoAdd(d, 1)) {
     var e = byD[d] || {}, reg = (Number(e.cash) || 0) + (Number(e.upi) || 0) + (Number(e.card) || 0), pp = Math.round(incomeInRange(d, d));
     if (pp - reg > 0.5 && reg === 0) { var row = rows[digitalSettleISO(d)], got = row ? Math.max(0, row.act - row.exp) : 0; missing.push({ d: d, pp: pp, got: got }); A_sales += pp; A_recv += got; }
   }
@@ -6567,12 +6570,12 @@ function bridgeWhy(cur) {
   // B — deposits vs register on the other days
   var bAll = 0, expDig = 0;
   Object.keys(rows).forEach(function (k) { if (k > O && k <= L) { bAll += rows[k].act - rows[k].exp; expDig += rows[k].exp; } });
-  var plRec = 0; loadPlFee().forEach(function (r) { if (r.d >= BRIDGE_START && digitalSettleISO(r.d) <= L) plRec += r.f; });   // charges now recorded as an expense
+  var plRec = 0; loadPlFee().forEach(function (r) { var k = digitalSettleISO(r.d); if (r.d >= BRIDGE_FIRST && k > O && k <= L) plRec += r.f; });   // charges now recorded as an expense
   var B = bAll - A_recv + plRec;
   // C — bank check items since the start (up to the statement date)
   var C = 0, citems = [];
   res.items.forEach(function (it) {
-    if (it.kind === 'tallyAhead' || !it.d || it.d < BRIDGE_START || it.d > L) return;
+    if (it.kind === 'tallyAhead' || !it.d || it.d < start || it.d > L) return;
     var sgn = it.kind === 'bankOut' ? -1 : it.kind === 'appOut' ? 1 : it.kind === 'bankIn' ? 1 : it.kind === 'appIn' ? -1 : 0; if (!sgn) return;
     C += sgn * it.amt; citems.push({ d: it.d, kind: it.kind, amt: it.amt, sgn: sgn });
   });
@@ -6600,14 +6603,20 @@ function pineShortHtml() {
     // card sales by settlement month (UPI carries no fee, so the share is worked out on card sales only)
     var cardM = {}; loadEntries().forEach(function (e) { if (!e || !e.date) return; var k = digitalSettleISO(e.date); if (k > L) return; var m = k.slice(0, 7); cardM[m] = (cardM[m] || 0) + (Number(e.card) || 0); });
     var recM = {}; loadPlFee().forEach(function (r) { var k = digitalSettleISO(r.d); if (k > L) return; recM[k.slice(0, 7)] = (recM[k.slice(0, 7)] || 0) + r.f; });
-    var body = keys.map(function (m) {
-      var rec = recM[m] || 0, short = mon[m].exp - (mon[m].act - (adj[m] || 0)) - rec; tot += short;   // what is still short after the recorded charges
-      var card = cardM[m] || 0, pct = card > 0 ? short / card * 100 : 0;
-      return '<div class="pls-r"><span class="m">' + MON3[+m.slice(5)] + '</span><span class="s">' + (rec > 0 ? inr(rec) + ' of charges recorded' : (card > 0 ? pct.toFixed(1) + '% of ' + inr(card) + ' card sales' : '')) + '</span><b class="' + (short <= 0 ? 'ok' : '') + '">' + (short <= 0 ? '+' + inr(short) : '−' + inr(short)) + '</b></div>';
+    var rowsBy = {}, order = [];   // this year month by month, each earlier year as one row
+    keys.forEach(function (m) {
+      var y = fyOf(m + '-01'), k = y < fyNow() ? fyName(y) : MON3[+m.slice(5)], r = rowsBy[k];
+      if (!r) { r = rowsBy[k] = { rec: 0, short: 0, card: 0 }; order.push(k); }
+      r.rec += recM[m] || 0; r.card += cardM[m] || 0;
+      r.short += mon[m].exp - (mon[m].act - (adj[m] || 0)) - (recM[m] || 0);   // what is still short after the recorded charges
+    });
+    var body = order.map(function (k) {
+      var r = rowsBy[k], pct = r.card > 0 ? r.short / r.card * 100 : 0; tot += r.short;
+      return '<div class="pls-r"><span class="m">' + k + '</span><span class="s">' + (r.rec > 0 ? inr(r.rec) + ' of charges recorded' : (r.card > 0 ? pct.toFixed(1) + '% of ' + inr(r.card) + ' card sales' : '')) + '</span><b class="' + (r.short <= 0 ? 'ok' : '') + '">' + (r.short <= 0 ? '+' : '−') + inr(r.short) + '</b></div>';
     }).join('');
     var isOpen = false; try { isOpen = localStorage.getItem('comedor_pls_open') === '1'; } catch (e) {}
     var totTxt = (tot <= 0 ? '+' : '−') + inr(tot);
-    return '<div class="pls' + (isOpen ? ' open' : '') + '" id="pls-card"><div class="pls-h" onclick="togglePls()" role="button" tabindex="0"><div class="pls-ht"><span class="pls-k">Card/UPI not credited by Pine Labs</span><span class="pls-s">Since ' + MON3[+PL_FROM.slice(5)] + ' · mainly card fees</span></div><span class="pls-tot">' + totTxt + '</span><span class="bridge-chev">▾</span></div>'
+    return '<div class="pls' + (isOpen ? ' open' : '') + '" id="pls-card"><div class="pls-h" onclick="togglePls()" role="button" tabindex="0"><div class="pls-ht"><span class="pls-k">Card/UPI not credited by Pine Labs</span><span class="pls-s">Since ' + MON3[+PL_FROM.slice(5)] + ' ' + PL_FROM.slice(0, 4) + ' · mainly card fees</span></div><span class="pls-tot">' + totTxt + '</span><span class="bridge-chev">▾</span></div>'
       + '<div class="pls-body">' + body + '<div class="pls-note">Sales the register shows minus deposits received. UPI payments carry no fee, so the percentage is on card sales only. Months before ' + MON3[+PL_FROM.slice(5)] + ' are left out because guests paid UPI straight into the account then.</div></div></div>';
   } catch (e) { console.warn('pine short failed', e); return ''; }
 }
@@ -6627,31 +6636,32 @@ function bridgeHtml() {
   try {
     var inr = function (n) { n = Math.round(Number(n) || 0); return (n < 0 ? '−' : '') + '₹' + Math.abs(n).toLocaleString('en-IN'); };
     var dfmt = function (iso) { var p = iso.split('-'); return +p[2] + ' ' + MON3[+p[1]]; };
-    var open = bridgeMoneyAt(isoAdd(BRIDGE_START, -1));
-    var head = '<div class="bridge-h" onclick="toggleBridge()" role="button" tabindex="0"><div class="bridge-t"><span class="bridge-k">Does profit match the money?</span><span class="bridge-s">since ' + dfmt(BRIDGE_START) + '</span></div>';
-    var isOpen = true; try { isOpen = localStorage.getItem('comedor_bridge_open') !== '0'; } catch (e) {}
-    if (!open) return '<div class="bridge" id="bridge-card"><div class="bridge-h"><div class="bridge-t"><span class="bridge-k">Does profit match the money?</span><span class="bridge-s">Needs a bank statement covering ' + dfmt(isoAdd(BRIDGE_START, -1)) + '</span></div></div></div>';
     // Count up to the last CLOSED day: today's sales are live from Pet Pooja, but today's cash, card/UPI and
     // bank are not in until the register is submitted in the evening, so counting today would show a false gap.
     var tdy = todayLocalISO(), tEntry = loadEntries().find(function (x) { return x && x.date === tdy; });
-    var asOf = cashDayComplete(tEntry) ? tdy : isoAdd(tdy, -1);
-    var cur = bridgeAt(asOf, open); if (!cur) return '';
+    var asOf = cashDayComplete(tEntry) ? tdy : isoAdd(tdy, -1), start = bridgeStartFor(asOf);
+    var isOpen = true; try { isOpen = localStorage.getItem('comedor_bridge_open') !== '0'; } catch (e) {}
+    var title = function (sub) { return '<div class="bridge-t"><span class="bridge-k">Does profit match the money?</span><span class="bridge-s">' + sub + '</span></div>'; };
+    var cur = bridgeAt(asOf);
+    if (!cur) return '<div class="bridge" id="bridge-card"><div class="bridge-h">' + title('Needs a bank statement covering ' + dfmt(isoAdd(start, -1))) + '</div></div>';
     var diff = cur.diff;
-    head = head.replace('since ' + dfmt(BRIDGE_START) + '</span>', 'since ' + dfmt(BRIDGE_START) + ' · counted to ' + dfmt(asOf) + (asOf < tdy ? ' (today not closed yet)' : '') + '</span>');
+    var head = '<div class="bridge-h" onclick="toggleBridge()" role="button" tabindex="0">' + title('since ' + dfmt(start) + ' ' + start.slice(0, 4) + ' · counted to ' + dfmt(asOf) + (asOf < tdy ? ' (today not closed yet)' : ''));
+    var before = start > BRIDGE_FIRST ? bridgeAt(isoAdd(start, -1)) : null;   // how the year before ended
     var cls = diff === 0 ? 'ok' : 'bad';
     head += '<div class="bridge-d ' + cls + '">' + (diff === 0 ? '₹0 · matches' : inr(diff)) + '</div><span class="bridge-chev">▾</span></div>';
     var line = function (k, v, c) { return '<div class="bridge-l' + (c ? ' ' + c : '') + '"><span>' + k + '</span><b>' + v + '</b></div>'; };
     var body = '<div class="bridge-body">'
-      + line('Money on ' + dfmt(isoAdd(BRIDGE_START, -1)), inr(cur.open.total))
+      + line('Money on ' + dfmt(isoAdd(start, -1)), inr(cur.open.total))
       + line('Net profit', inr(cur.t.net), cur.t.net < 0 ? 'neg' : '')
-      + line('+ GST in this month’s sales <small>(paid next month)</small>', inr(cur.t.gst), 'gst')
-      + line('− GST paid now <small>(last month’s GST)</small>', inr(cur.gstPaid), 'gst')
+      + line('+ GST in these sales <small>(paid the month after)</small>', inr(cur.t.gst), 'gst')
+      + line('− GST paid since then', inr(cur.gstPaid), 'gst')
       + line('+ Partners put in', inr(cur.putIn))
       + line('− Partners took out', inr(cur.out))
       + '<div class="bridge-l tot"><span>Money we should have</span><b>' + inr(cur.should) + '</b></div>'
       + '<div class="bridge-l tot"><span>Money we do have</span><b>' + inr(cur.have.total) + '</b></div>'
       + '<div class="bridge-sub">Bank ' + inr(cur.have.bank) + ' + cash ' + inr(cur.have.cash) + ' + card/UPI on the way ' + inr(cur.have.pending) + '</div>'
-      + '<div class="bridge-diff ' + cls + '"><div><span>Difference</span><i>' + (diff === 0 ? 'Everything recorded adds up' : 'Not explained by any recorded entry') + '</i></div><b>' + (diff === 0 ? '₹0' : inr(diff)) + '</b></div>';
+      + '<div class="bridge-diff ' + cls + '"><div><span>Difference</span><i>' + (diff === 0 ? 'Everything recorded adds up' : 'Not explained by any recorded entry') + '</i></div><b>' + (diff === 0 ? '₹0' : inr(diff)) + '</b></div>'
+      + (before && before.diff ? line('Left over from ' + fyName(fyOf(before.start)) + ' <small>(not counted above)</small>', inr(before.diff)) : '');
     // why — only when something doesn't add up. Each cause carries its own fix, numbered in order.
     if (diff !== 0) {
       var w = null; try { w = bridgeWhy(cur); } catch (e) { console.warn('why failed', e); }
@@ -6666,7 +6676,7 @@ function bridgeHtml() {
         }
         if (Math.abs(w.B) >= 1) {
           items.push({ title: w.B < 0 ? 'Pine Labs paid less than the register' : 'Card/UPI deposits above the register', v: w.B,
-            sub: w.B < 0 ? (w.plRec > 0 ? inr(w.plRec) + ' of Pine Labs charges are already recorded as an expense; this is what is still short, ' : 'About ' + w.feePct.toFixed(2) + '% of card/UPI sales, ') + dfmt(BRIDGE_START) + ' to ' + dfmt(bcAsOf()) + (w.plRec > 0 ? '.' : '. Usually the card machine company’s fee, deducted before paying out.') : 'Check for a refund or a deposit that is not from sales.',
+            sub: w.B < 0 ? (w.plRec > 0 ? inr(w.plRec) + ' of Pine Labs charges are already recorded as an expense; this is what is still short, ' : 'About ' + w.feePct.toFixed(2) + '% of card/UPI sales, ') + dfmt(start) + ' to ' + dfmt(bcAsOf()) + (w.plRec > 0 ? '.' : '. Usually the card machine company’s fee, deducted before paying out.') : 'Check for a refund or a deposit that is not from sales.',
             act: w.B < 0 ? 'Upload the Pine Labs report in the Bank tab for any days not yet recorded.' : 'Look at the bank credits for that period.' });
         }
         if (w.citems.length) {
