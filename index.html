@@ -1861,8 +1861,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-19-5';
-const APP_BUILD = 94;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-24-1';
+const APP_BUILD = 95;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -1925,10 +1925,27 @@ function setSyncStatus(state) {
 // acknowledges it, so a rejected write (expired/not-yet-refreshed auth token after
 // the phone slept), a killed app, or a dropped connection can never lose an entry —
 // it is re-sent after re-authenticating, on foreground, on reconnect and on a timer.
+// Phones give a site about 5 MB of storage and the records grow every year. When it is full, the sales reports (the
+// biggest set, and downloaded again at every open) move to memory so that everything else, above all unsent changes, still fits.
+const _ram = {}, _lsVer = {};
+function lsGet(k) { return k in _ram ? _ram[k] : localStorage.getItem(k); }
+function lsDel(k) { delete _ram[k]; _lsVer[k] = (_lsVer[k] || 0) + 1; localStorage.removeItem(k); }
+function lsSet(k, v) {
+  _lsVer[k] = (_lsVer[k] || 0) + 1;
+  try { localStorage.setItem(k, v); delete _ram[k]; return; } catch (e) {}
+  const big = 'comedor_income';
+  if (k !== big && !(big in _ram)) {
+    const s = localStorage.getItem(big);
+    if (s != null) { _ram[big] = s; localStorage.removeItem(big); }
+    try { localStorage.setItem(k, v); delete _ram[k]; return; } catch (e) {}
+  }
+  _ram[k] = v; localStorage.removeItem(k);
+}
+window.addEventListener('storage', e => { if (e.key) _lsVer[e.key] = (_lsVer[e.key] || 0) + 1; });   // another tab wrote it
 const OB_KEY = 'comedor_outbox';
 let _failShown = false, _wired = false, _flushing = false, _flushFails = 0, _flushTimer = null, _connected = false;
-function obLoad() { try { return JSON.parse(localStorage.getItem(OB_KEY) || '[]'); } catch (e) { return []; } }
-function obSave(l) { try { localStorage.setItem(OB_KEY, JSON.stringify(l)); } catch (e) { console.warn('Outbox save failed:', e && e.message); } }
+function obLoad() { try { return JSON.parse(lsGet(OB_KEY) || '[]'); } catch (e) { return []; } }
+function obSave(l) { try { lsSet(OB_KEY, JSON.stringify(l)); } catch (e) { console.warn('Outbox save failed:', e && e.message); } }
 // A node that holds one array per month (…/<YYYY_MM>), flattened into one list.
 // Uploads still waiting to sync are applied on top so they never flicker away.
 function monthNodeList(snap, prefix) {
@@ -2135,13 +2152,13 @@ function initFirebase() {
     // Real-time listeners: any device's save is reflected everywhere within a second.
     _db.ref('comedor/entries').on('value', snap => {
       const srv = mergePending('comedor/entries/', snap.exists() ? Object.values(snap.val()) : [], x => String(x.date || '').replace(/-/g, '_')).sort((a, b) => (a.date||'').localeCompare(b.date||''));
-      if (srv.length) localStorage.setItem('comedor_entries', JSON.stringify(srv));
-      else localStorage.removeItem('comedor_entries');
+      if (srv.length) lsSet('comedor_entries', JSON.stringify(srv));
+      else lsDel('comedor_entries');
       renderActivePanel();
     }, onErr('entries'));
 
     _db.ref('comedor/bank_expenses').on('value', snap => {
-      localStorage.setItem('comedor_bank', JSON.stringify(mergePending('comedor/bank_expenses/', snap.exists() ? Object.values(snap.val()) : [], x => String(x.id))));
+      lsSet('comedor_bank', JSON.stringify(mergePending('comedor/bank_expenses/', snap.exists() ? Object.values(snap.val()) : [], x => String(x.id))));
       migrateBankCategories();   // relabel legacy GST-via-Sohail 'Compliance' rows → 'GST'
       renderActivePanel();
     }, onErr('bank_expenses'));
@@ -2222,7 +2239,7 @@ function initFirebase() {
     }, onErr('category_masters_deleted'));
 
     _db.ref('comedor/income').on('value', snap => {
-      localStorage.setItem('comedor_income', JSON.stringify(mergePending('comedor/income/', snap.exists() ? Object.values(snap.val()) : [], x => String(x.id))));
+      lsSet('comedor_income', JSON.stringify(withCompFix(mergePending('comedor/income/', snap.exists() ? Object.values(snap.val()) : [], x => String(x.id)))));
       renderActivePanel();
       if (document.getElementById('panel-entry')?.classList.contains('active')) renderIncomeList();
       compHealRecent();   // re-derive true comp value; worker re-doubles recent days
@@ -2244,13 +2261,13 @@ function initFirebase() {
     }, onErr('ledger'));
     _db.ref('comedor/bankstmt').on('value', snap => {
       const list = monthNodeList(snap, 'comedor/bankstmt/');
-      if (list.length) localStorage.setItem('comedor_bankstmt', JSON.stringify(list)); else localStorage.removeItem('comedor_bankstmt');
+      if (list.length) lsSet('comedor_bankstmt', JSON.stringify(list)); else lsDel('comedor_bankstmt');
       setTimeout(bcRepairStored, 0);
       renderActivePanel();
     }, onErr('bankstmt'));
     _db.ref('comedor/plfee').on('value', snap => {
       const list = monthNodeList(snap, 'comedor/plfee/');
-      if (list.length) localStorage.setItem(PL_KEY, JSON.stringify(list)); else localStorage.removeItem(PL_KEY);
+      if (list.length) lsSet(PL_KEY, JSON.stringify(list)); else lsDel(PL_KEY);
       renderActivePanel();
     }, onErr('plfee'));
     _db.ref('comedor/bankcov').on('value', snap => {
@@ -2276,7 +2293,7 @@ function initFirebase() {
       renderActivePanel();
     }, onErr('bankchk'));
     upgradeHistoricalIncome();
-    compHealAll();   // one-shot: correct doubled complimentary values across all history
+    compHealAll();   // correct doubled complimentary values for days not yet worked out on this device
     seedHistoricalCashBook();
     seedRecurringDefaults();
     migrateRecurringSalary();
@@ -2965,7 +2982,7 @@ function showPanel(id) {
       _db.ref('comedor/entries').get().then(snap => {
         if (snap.exists()) {
           const entries = Object.values(snap.val()).sort((a, b) => (a.date||'').localeCompare(b.date||''));
-          localStorage.setItem('comedor_entries', JSON.stringify(entries));
+          lsSet('comedor_entries', JSON.stringify(entries));
           renderDashboard();
         }
       }).catch(() => {});
@@ -2982,7 +2999,7 @@ function showPanel(id) {
       _db.ref('comedor/entries').get().then(snap => {
         if (snap.exists()) {
           const entries = Object.values(snap.val()).sort((a, b) => (a.date||'').localeCompare(b.date||''));
-          localStorage.setItem('comedor_entries', JSON.stringify(entries));
+          lsSet('comedor_entries', JSON.stringify(entries));
           renderEntryRecent();
           const d2 = document.getElementById('entry-date') ? document.getElementById('entry-date').value : '';
           if (d2) hydrateFormForDate(d2);
@@ -3354,7 +3371,7 @@ function renameCategoryInData(oldUp, newName) {
   try {
     const bank = loadBankEntries(); let ch = false;
     bank.forEach(b => { if (String(b.category || '').toUpperCase() === oldUp) { b.category = newName; ch = true; n++; if (_db && b.id) _db.ref('comedor/bank_expenses/' + b.id).update({ category: newName }).catch(function () {}); } });
-    if (ch) localStorage.setItem('comedor_bank', JSON.stringify(bank));
+    if (ch) lsSet('comedor_bank', JSON.stringify(bank));
   } catch (e) {}
   try {
     const entries = loadEntries(); let ch = false;
@@ -3363,7 +3380,7 @@ function renameCategoryInData(oldUp, newName) {
       (e.expenses || []).forEach(x => { if (String(x.category || '').toUpperCase() === oldUp) { x.category = newName; ech = true; n++; } });
       if (ech) { ch = true; if (_db && e.date) _db.ref('comedor/entries/' + e.date.replace(/-/g, '_') + '/expenses').set(e.expenses).catch(function () {}); }
     });
-    if (ch) localStorage.setItem('comedor_entries', JSON.stringify(entries));
+    if (ch) lsSet('comedor_entries', JSON.stringify(entries));
   } catch (e) {}
   // Historical ledger is source-baked; update the in-session copy so this view is
   // consistent now (it re-derives from source on reload, where these stay fixed).
@@ -4020,18 +4037,18 @@ function saveEntry(entry) {
       return Object.assign({}, x, p);
     }) });
   }
-  const entries = JSON.parse(localStorage.getItem('comedor_entries') || '[]');
+  const entries = JSON.parse(lsGet('comedor_entries') || '[]');
   const rest = entries.filter(e => e.date !== entry.date);
   rest.push(entry);
   rest.sort((a, b) => (a.date||'').localeCompare(b.date||''));
-  localStorage.setItem('comedor_entries', JSON.stringify(rest));
+  lsSet('comedor_entries', JSON.stringify(rest));
   if (_db) {
     syncOp('set', 'comedor/entries/' + entry.date.replace(/-/g, '_'), entry);
   }
 }
 
 function loadEntries() {
-  return JSON.parse(localStorage.getItem('comedor_entries') || '[]');
+  return JSON.parse(lsGet('comedor_entries') || '[]');
 }
 
 // Save just the opening balance as the day's entry, right away, so it survives a
@@ -5107,7 +5124,7 @@ function saveCashEditModal() {
   if (date !== _cashEditOrig) {
     if (loadEntries().some(e => e.date === date)) return err('There is already a cash entry on ' + _fmtDay(date) + '.');
     const list = loadEntries().filter(e => e.date !== _cashEditOrig);
-    localStorage.setItem('comedor_entries', JSON.stringify(list));
+    lsSet('comedor_entries', JSON.stringify(list));
     if (_db) syncOp('remove', 'comedor/entries/' + _cashEditOrig.replace(/-/g, '_'));
     try { chgPush('cash', 'edit', date, 'Cash register · ' + _fmtDay(_cashEditOrig), ['Whole day moved to ' + _fmtDay(date)]); } catch (e) {}
   }
@@ -5126,7 +5143,7 @@ function deleteEntry(date) {
   if (!confirm('Delete the cash register entry for ' + when + '? This removes that day\'s record.')) return;
   try { chgWatchCashDelete(entry); } catch (e) {}
   const list = loadEntries().filter(e => e.date !== date);
-  localStorage.setItem('comedor_entries', JSON.stringify(list));
+  lsSet('comedor_entries', JSON.stringify(list));
   if (_db) syncOp('remove', 'comedor/entries/' + date.replace(/-/g, '_'));
   if (_editingEntry && _editingEntry.date === date) { _editingEntry = null; const sb = document.getElementById('form-success'); if (sb) sb.style.display = 'none'; }
   renderEntryRecent();
@@ -5188,7 +5205,7 @@ function renderEntryRecent() {
   const wrap = document.getElementById('entry-recent-wrap');
   const countEl = document.getElementById('count-entry');
   if (!wrap) return;
-  const mine = loadEntries().filter(e => canEditCash(e.addedBy)).sort((a, b) => (b.date||'').localeCompare(a.date||'')).slice(0, 200);
+  const mine = loadEntries().filter(e => canEditCash(e.addedBy)).sort((a, b) => (b.date||'').localeCompare(a.date||''));
   if (countEl) countEl.textContent = mine.length + (mine.length === 1 ? ' entry' : ' entries');
   if (!mine.length) { wrap.innerHTML = '<div class="log-empty">No entries yet. Your saved days will appear here to edit.</div>'; return; }
   const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN');
@@ -5219,7 +5236,7 @@ function renderEntryRecent() {
 // ─── BANK EXPENSES + LIVE P&L ────────────────────────────────────────────────
 let _stmtDebits = [];
 
-function loadBankEntries() { try { return JSON.parse(localStorage.getItem('comedor_bank') || '[]'); } catch (e) { return []; } }
+function loadBankEntries() { try { return JSON.parse(lsGet('comedor_bank') || '[]'); } catch (e) { return []; } }
 
 // One-time cleanup: GST paid via CA Sohail was imported under the 'Compliance'
 // category, so it counted as an expense. Relabel those rows to 'GST' (which the
@@ -5232,7 +5249,7 @@ function migrateBankCategories() {
       if (_db && b.id) _db.ref('comedor/bank_expenses/' + b.id).update({ category: 'GST' }).catch(function () {});
     }
   });
-  if (changed) localStorage.setItem('comedor_bank', JSON.stringify(list));
+  if (changed) lsSet('comedor_bank', JSON.stringify(list));
   return changed;
 }
 
@@ -6387,7 +6404,7 @@ function saveBankExpense(entry) {
   entry = Object.assign({}, entry, patch);
   const list = loadBankEntries().filter(b => b.id !== entry.id);
   list.push(entry);
-  localStorage.setItem('comedor_bank', JSON.stringify(list));
+  lsSet('comedor_bank', JSON.stringify(list));
   if (_db) syncOp('set', 'comedor/bank_expenses/' + entry.id, entry);
 }
 
@@ -6736,7 +6753,7 @@ function deleteBankExpense(id) {
   if (!confirm('Delete this bank entry?')) return;
   try { chgWatchBankDelete(loadBankEntries().find(function (b) { return b.id === id; })); } catch (e) {}
   const list = loadBankEntries().filter(b => b.id !== id);
-  localStorage.setItem('comedor_bank', JSON.stringify(list));
+  lsSet('comedor_bank', JSON.stringify(list));
   if (_db) syncOp('remove', 'comedor/bank_expenses/' + id);
   renderBankList();
   if (document.getElementById('panel-dashboard').classList.contains('active')) renderDashboard();
@@ -6867,7 +6884,7 @@ function renderBankRecent() {
   const bankMine = loadBankEntries().filter(b => canEditBank(b.addedBy));
   const ledMine  = ledgerBankRows().filter(b => canEditBank(b.addedBy));
   const mine = bankMine.concat(ledMine)
-    .sort((a, b) => (b.date + (b.at || '')).localeCompare(a.date + (a.at || ''))).slice(0, 400);
+    .sort((a, b) => (b.date + (b.at || '')).localeCompare(a.date + (a.at || '')));
   const cnt = document.getElementById('count-bankrecent');
   if (cnt) cnt.textContent = mine.length + (mine.length === 1 ? ' entry' : ' entries');
   if (!mine.length) { wrap.innerHTML = '<div class="log-empty">No bank entries yet. Ones you add appear here to edit or delete.</div>'; return; }
@@ -7208,7 +7225,7 @@ function showChanges() {
 // uploading, so a re-upload or an overlapping report can never double-count.
 // The charge is an expense (it lowers profit) but never a bank entry: the bank only ever received the net payout.
 var PL_KEY = 'comedor_plfee', PL_CAT = 'Pine Labs charges';
-function loadPlFee() { try { return JSON.parse(localStorage.getItem(PL_KEY) || '[]'); } catch (e) { return []; } }
+function loadPlFee() { try { return JSON.parse(lsGet(PL_KEY) || '[]'); } catch (e) { return []; } }
 function plChargesInRange(from, to) { return !from || !to ? 0 : loadPlFee().reduce(function (s, r) { return s + (r.d >= from && r.d <= to ? Number(r.f) || 0 : 0); }, 0); }
 var PL_KINDS = ['Credit cards', 'Debit cards', 'UPI from a bank account', 'UPI paid with a credit card', 'Foreign cards', 'Prepaid / commercial cards'];
 // One block per payment type: sales, then charge (before GST), GST and the total taken — each with its % of the sales amount.
@@ -7357,7 +7374,7 @@ function plSave() {
     syncOp('set', 'comedor/plfee/' + mk, rows);
   });
   all.sort(function (a, b) { return a.d < b.d ? -1 : 1; });
-  try { localStorage.setItem(PL_KEY, JSON.stringify(all)); } catch (e) {}
+  try { lsSet(PL_KEY, JSON.stringify(all)); } catch (e) {}
   _plPending = null;
   btnFlash('pl-save-btn', 'Saving…', 'Saved ✓', 'Save charges');
   setTimeout(function () { var pv = document.getElementById('pl-preview'); if (pv && !_plPending) pv.innerHTML = ''; }, 2200);   // not if the next report is already showing
@@ -7391,7 +7408,13 @@ function renderPlList() {
 }
 
 // ─── PET POOJA INCOME (source of truth for sales) ────────────────────────────
-function loadIncome() { try { return JSON.parse(localStorage.getItem('comedor_income') || '[]'); } catch (e) { return []; } }
+// Parsed once and reused until the stored reports change: every sales figure reads this. Treat the list as read-only.
+let _incMemo = { ver: -1, list: [] };
+function loadIncome() {
+  const ver = _lsVer.comedor_income || 0;
+  if (_incMemo.ver !== ver) { let l = []; try { l = JSON.parse(lsGet('comedor_income') || '[]'); } catch (e) {} _incMemo = { ver: ver, list: l }; }
+  return _incMemo.list;
+}
 
 // Complimentary-value self-heal (client side). Pet Pooja emits the SAME
 // complimentary bill under two orderIDs — the push webhook sends e.g. "-30",
@@ -7422,33 +7445,39 @@ function dedupeCompFromOrders(ordersObj, date) {
   });
   return { compValue: Math.round(value * 100) / 100, complimentary: n };
 }
-// Overwrite each income record's compValue with the deduped truth for any day we
-// hold raw orders for. Returns true if anything changed. Does NOT persist to
-// Firebase — only localStorage, so it never re-triggers the income listener.
-function applyCompFix(ordersByDate) {
-  if (!ordersByDate) return false;
-  const inc = loadIncome();
-  let changed = false;
-  inc.forEach(r => {
-    const ords = ordersByDate[r.from];   // pp per-day records have from === to
-    if (!ords || r.from !== r.to) return;
-    const fix = dedupeCompFromOrders(ords, r.from);
-    if (Math.round(Number(r.compValue) || 0) !== Math.round(fix.compValue) ||
-        (Number(r.complimentary) || 0) !== fix.complimentary) {
-      r.compValue = fix.compValue;
-      r.complimentary = fix.complimentary;
-      changed = true;
-    }
+// The corrected value of each day is remembered on the device (day → [value, bills]) and laid over the reports whenever
+// they arrive, so past years' orders are downloaded once, not at every open. Never written back to Firebase.
+const COMP_KEY = 'comedor_compfix';
+function loadCompFix() { try { return JSON.parse(localStorage.getItem(COMP_KEY) || '{}') || {}; } catch (e) { return {}; } }
+// The same list with the corrected values in place; the very same array when nothing needs correcting.
+function withCompFix(inc) {
+  const fix = loadCompFix(); let changed = false;
+  const out = inc.map(r => {
+    const f = r && r.from === r.to && fix[r.from];   // pp per-day records have from === to
+    if (!f || (Math.round(Number(r.compValue) || 0) === Math.round(f[0]) && (Number(r.complimentary) || 0) === f[1])) return r;
+    changed = true;
+    return Object.assign({}, r, { compValue: f[0], complimentary: f[1] });
   });
-  if (changed) localStorage.setItem('comedor_income', JSON.stringify(inc));
-  return changed;
+  return changed ? out : inc;
 }
-// Full sweep of all stored days (used once at startup). Cheap one-shot read.
+// Work out the true values for the given days' orders. Returns true if any stored report changed.
+function applyCompFix(ordersByDate, full) {
+  if (!ordersByDate) return false;
+  const fix = loadCompFix();
+  if (full) fix.all = true;   // the first complete sweep has been done on this device
+  Object.keys(ordersByDate).forEach(d => { const f = dedupeCompFromOrders(ordersByDate[d], d); fix[d] = [f.compValue, f.complimentary]; });
+  try { localStorage.setItem(COMP_KEY, JSON.stringify(fix)); } catch (e) {}
+  const inc = loadIncome(), out = withCompFix(inc);
+  if (out !== inc) lsSet('comedor_income', JSON.stringify(out));
+  return out !== inc;
+}
+// At startup: every day not worked out on this device yet (all of them the first time).
 function compHealAll() {
   if (!_db) return;
   try {
-    _db.ref('comedor/orders').once('value').then(snap => {
-      if (snap.exists() && applyCompFix(snap.val())) { try { renderActivePanel(); } catch (e) {} }
+    const fix = loadCompFix(), last = Object.keys(fix).filter(k => k !== 'all').sort().pop(), q = _db.ref('comedor/orders').orderByKey();
+    (fix.all && last ? q.startAt(last) : q).once('value').then(snap => {
+      if (snap.exists() && applyCompFix(snap.val(), true)) { try { renderActivePanel(); } catch (e) {} }
     }).catch(function () {});
   } catch (e) {}
 }
@@ -7465,12 +7494,12 @@ function compHealRecent() {
 function saveIncomeRecord(rec) {
   const list = loadIncome().filter(r => r.id !== rec.id);
   list.push(rec);
-  localStorage.setItem('comedor_income', JSON.stringify(list));
+  lsSet('comedor_income', JSON.stringify(list));
   if (_db) syncOp('set', 'comedor/income/' + rec.id, rec);
 }
 function deleteIncomeRecord(id) {
   try { var r = loadIncome().find(function (x) { return x.id === id; }); if (r) chgPush('income', 'delete', id, 'Sales report · ' + r.from + (r.to !== r.from ? ' to ' + r.to : ''), ['Deleted sales report: ' + plInr(r.gross) + ' gross, uploaded by ' + (r.uploadedBy || '—')]); } catch (e) {}
-  localStorage.setItem('comedor_income', JSON.stringify(loadIncome().filter(r => r.id !== id)));
+  lsSet('comedor_income', JSON.stringify(loadIncome().filter(r => r.id !== id)));
   if (_db) syncOp('remove', 'comedor/income/' + id);
 }
 // Date math MUST be done in UTC. Parsing 'YYYY-MM-DDT00:00:00' (no zone) uses the
@@ -7481,12 +7510,15 @@ function deleteIncomeRecord(id) {
 function isoAdd(iso, days) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().split('T')[0]; }
 function daysInclusive(a, b) { return Math.round((new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000) + 1; }
 // Which report "owns" each day — earliest report wins overlaps, so nothing double-counts.
+let _ownMemo = { list: null, today: '', owner: {} };
 function incomeDayOwner() {
+  const all = loadIncome(), today = todayLocalISO();
+  if (_ownMemo.list === all && _ownMemo.today === today) return _ownMemo.owner;
   // Most-granular report wins each day: a per-day report beats a month/quarter
   // report that overlaps it, so accurate daily figures aren't overridden by a
   // coarse period estimate. Earliest report is the tiebreak. Still one owner per
   // day, so overlapping re-uploads never double-count.
-  const recs = loadIncome().slice().filter(r => r.from && r.to).sort((a, b) => {
+  const recs = all.filter(r => r.from && r.to).sort((a, b) => {
     const sa = daysInclusive(a.from, a.to), sb = daysInclusive(b.from, b.to);
     if (sa !== sb) return sa - sb;
     return (a.from || '').localeCompare(b.from || '');
@@ -7498,7 +7530,6 @@ function incomeDayOwner() {
   // midnight. Past days are untouched, so completed periods are unaffected. A
   // genuine single-day record (a per-day report, or the Pet Pooja API's daily
   // record) still owns today the moment it exists — real same-day sales count.
-  const today = todayLocalISO();
   const owner = {};
   // guard caps the loop (~11 years) so a malformed date can never hang the app.
   recs.forEach(r => {
@@ -7510,6 +7541,7 @@ function incomeDayOwner() {
       if (owner[d] === undefined) owner[d] = r.id;
     }
   });
+  _ownMemo = { list: all, today: today, owner: owner };
   return owner;
 }
 function incomeFieldInRange(from, to, field) {
@@ -8410,7 +8442,7 @@ var _bsMemo = { raw: null, list: [] }, _bcMemo = { sig: null, res: null };
 
 function bsKey(t) { return t.d + '_' + Math.round((t.dr || 0) * 100) + '_' + Math.round((t.cr || 0) * 100) + '_' + Math.round((t.bal || 0) * 100); }
 function bsLoad() {
-  var raw = ''; try { raw = localStorage.getItem(BS_KEY) || ''; } catch (e) {}
+  var raw = ''; try { raw = lsGet(BS_KEY) || ''; } catch (e) {}
   if (raw === _bsMemo.raw) return _bsMemo.list;
   var list = []; try { list = JSON.parse(raw || '[]'); } catch (e) { list = []; }
   if (!Array.isArray(list)) list = [];
@@ -8484,7 +8516,7 @@ function bcRepairStored() {
     if (!bcShifted(seg)) return;
     var fixed = bcRealign(seg), out = list.map(function (t) { return { d: t.d, dr: t.dr, cr: t.cr, bal: t.bal, n: t.n }; }), months = {};
     idx.forEach(function (i, k) { out[i].n = fixed[k].n; months[out[i].d.slice(0, 7).replace('-', '_')] = 1; });
-    try { localStorage.setItem(BS_KEY, JSON.stringify(out)); } catch (e) {}
+    try { lsSet(BS_KEY, JSON.stringify(out)); } catch (e) {}
     if (typeof _db !== 'undefined' && _db) Object.keys(months).forEach(function (mk) {
       syncOp('set', 'comedor/bankstmt/' + mk, out.filter(function (t) { return t.d.slice(0, 7).replace('-', '_') === mk; }));
     });
@@ -8595,7 +8627,7 @@ function bsMerge(parsed) {
     months[d.slice(0, 7).replace('-', '_')] = 1;
   });
   var list = []; Object.keys(byDay).sort().forEach(function (d) { list = list.concat(byDay[d]); });
-  try { localStorage.setItem(BS_KEY, JSON.stringify(list)); } catch (e) {}
+  try { lsSet(BS_KEY, JSON.stringify(list)); } catch (e) {}
   if (typeof _db !== 'undefined' && _db) {
     Object.keys(months).forEach(function (mk) {
       syncOp('set', 'comedor/bankstmt/' + mk, list.filter(function (t) { return t.d.slice(0, 7).replace('-', '_') === mk; }).map(function (t) { return { d: t.d, dr: t.dr, cr: t.cr, bal: t.bal, n: t.n }; }));
@@ -8674,7 +8706,7 @@ function bcSubset(cands, target, tol) {
 function bcCompute() {
   var stmt = bsLoad(), base = bcBase();
   var rawB = '', rawE = '', rawA = '';
-  var rawS = ''; try { rawB = localStorage.getItem('comedor_bank') || ''; rawE = localStorage.getItem('comedor_entries') || ''; rawA = localStorage.getItem(BCHK_KEY) || ''; rawS = localStorage.getItem(BS_KEY) || ''; } catch (e) {}
+  var rawS = ''; try { rawB = lsGet('comedor_bank') || ''; rawE = lsGet('comedor_entries') || ''; rawA = localStorage.getItem(BCHK_KEY) || ''; rawS = lsGet(BS_KEY) || ''; } catch (e) {}
   var sig = [stmt.length, stmt.length ? stmt[stmt.length - 1].k : '', bcAsOf(), rawB.length, rawE.length, rawA.length, rawS.length, base, todayLocalISO()].join('|');
   if (_bcMemo.sig === sig) return _bcMemo.res;
   var res = { empty: !stmt.length, base: base, S: '', last: '', closing: null, items: [], matchedItems: [], matched: 0, ignored: 0, days: [], tally: null, pending: 0, behind: 0, ahead: 0, pendingFuture: 0 };
@@ -9056,7 +9088,7 @@ function bcDeleteUpload(f, t) {
   var all = bsLoad(), months = {};
   all.forEach(function (x) { if (x.d >= f && x.d <= t) months[x.d.slice(0, 7).replace('-', '_')] = 1; });
   var keep = all.filter(function (x) { return !(x.d >= f && x.d <= t); });
-  try { if (keep.length) localStorage.setItem(BS_KEY, JSON.stringify(keep.map(function (x) { return { d: x.d, dr: x.dr, cr: x.cr, bal: x.bal, n: x.n }; }))); else localStorage.removeItem(BS_KEY); } catch (e) {}
+  try { if (keep.length) lsSet(BS_KEY, JSON.stringify(keep.map(function (x) { return { d: x.d, dr: x.dr, cr: x.cr, bal: x.bal, n: x.n }; }))); else lsDel(BS_KEY); } catch (e) {}
   if (_db) Object.keys(months).forEach(function (mk) {
     var rest = keep.filter(function (x) { return x.d.slice(0, 7).replace('-', '_') === mk; }).map(function (x) { return { d: x.d, dr: x.dr, cr: x.cr, bal: x.bal, n: x.n }; });
     if (rest.length) syncOp('set', 'comedor/bankstmt/' + mk, rest); else syncOp('remove', 'comedor/bankstmt/' + mk, null);
@@ -9068,7 +9100,7 @@ function bcDeleteUpload(f, t) {
 }
 function bcDeleteAll() {
   if (!confirm('Delete ALL uploaded bank statement data?\n\nThe daily check and the "bank per statement" balance go back to empty until you upload again.')) return;
-  ['BS_KEY', 'BCOV_KEY', 'BCHK_KEY'].forEach(function (k) { try { localStorage.removeItem({ BS_KEY: BS_KEY, BCOV_KEY: BCOV_KEY, BCHK_KEY: BCHK_KEY }[k]); } catch (e) {} });
+  ['BS_KEY', 'BCOV_KEY', 'BCHK_KEY'].forEach(function (k) { try { lsDel({ BS_KEY: BS_KEY, BCOV_KEY: BCOV_KEY, BCHK_KEY: BCHK_KEY }[k]); } catch (e) {} });
   if (_db) ['comedor/bankstmt', 'comedor/bankcov', 'comedor/bankchk', 'comedor/bankfiles'].forEach(function (p) { syncOp('remove', p, null); });
   renderBankCheck(); renderActivePanel();
 }
@@ -9514,9 +9546,9 @@ function seedHistoricalCashBook(){
   // this device is correct immediately, even before the Firebase purge round-trips.
   try {
     var _coarse = { 'pp_2026-03-05_2026-04-25':1, 'pp_2026-04-01_2026-06-30':1, 'pp_2026-07-01_2026-07-07':1, 'pp_2026-07-01_2026-07-06':1 };
-    var _inc = JSON.parse(localStorage.getItem('comedor_income') || '[]');
+    var _inc = JSON.parse(lsGet('comedor_income') || '[]');
     var _clean = _inc.filter(function(r){ return !_coarse[r && r.id]; });
-    if (_clean.length !== _inc.length) localStorage.setItem('comedor_income', JSON.stringify(_clean));
+    if (_clean.length !== _inc.length) lsSet('comedor_income', JSON.stringify(_clean));
   } catch(e){}
 }
 
@@ -9590,7 +9622,7 @@ function checkDayRollover() {
 // every comedor/* record on this device).
 function appDataMB() {
   let n = 0;
-  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('comedor_') === 0) n += k.length + (localStorage.getItem(k) || '').length; } } catch (e) {}
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('comedor_') === 0) n += k.length + (localStorage.getItem(k) || '').length; } for (const k in _ram) n += k.length + _ram[k].length; } catch (e) {}
   return n / (1024 * 1024);
 }
 function updateAppPill() {

@@ -31,3 +31,4 @@ One line per release. Every 10th release is a cleanup release (no new features).
 | 92 | 2026-12-19-3 | Change watch: partner money in / out, whenever added, edited or deleted, goes to the other partner to tick |
 | 93 | 2026-12-19-4 | Change watch: a vendor paid directly by a partner (adds to their capital) also goes to the other partner to tick |
 | 94 | 2026-12-19-5 | Change watch: ticks are per partner (staff/Pet Pooja flags stay on each partner's list until that partner ticks); a partner's own changes come to the other as an FYI; banner is blue and spaced from Profit & Loss |
+| 95 | 2026-12-24-1 | Ready for a second year of data: sales reports read once per change (dashboard no longer slows as days add up), a full phone never blocks saving, all past cash days and bank entries are listed (was the latest 200 / 400), past years’ orders downloaded once instead of at every open |
