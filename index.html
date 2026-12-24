@@ -1881,8 +1881,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-25-1';
-const APP_BUILD = 100;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-25-2';
+const APP_BUILD = 101;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -7307,6 +7307,21 @@ function chgBankDiff(a, b) {
   return L;
 }
 function chgBankLabel(b) { return 'Bank entry · ' + (b.category || b.desc || '—'); }
+// A changed entry is named by vendor, amount and date, and a change of who paid is told in plain words.
+function chgWhat(b) { return (b.category || b.desc || 'Partner money') + ' · ' + plInr(b.amount) + ' · ' + _fmtDay(b.date); }
+function chgHow(b) {
+  var p = b.partner ? splitLabel(String(b.partner)) : 'a partner', cap = p + '’s capital)';
+  return b.direct ? 'paid by ' + p + ' personally (adds to ' + cap : b.capital ? 'money put in by ' + p + ' (adds to ' + cap : b.payout ? 'money taken out by ' + p + ' (reduces ' + cap : 'paid from the bank';
+}
+// Flags saved before V101 used other words: show them the same way. "Partner money out · —" there meant an ordinary bank expense.
+function chgPlain(c) {
+  if (c.action !== 'edit' || !/^(Bank entry|Partner (paid|money)) /.test(c.title)) return c;
+  var b = loadBankEntries().find(function (x) { return x.id === c.ref; }), old = (/ · FY .*finished year\)$/.exec(c.title) || [''])[0], lines = [], kind;
+  var how = function (t) { var i = t.lastIndexOf(' · '), who = t.slice(i + 3); return chgHow({ partner: who === '—' ? '' : who, direct: /directly/.test(t), capital: /money in /.test(t), payout: /money out /.test(t) && who !== '—' }); };
+  (c.lines || []).forEach(function (l) { var m = /^Type (.*) → (.*)$/.exec(l); if (m) kind = ['Was: ' + how(m[1]), 'Now: ' + how(m[2])]; else lines.push(l); });
+  if (kind) lines = lines.filter(function (l) { return !/^Partner /.test(l); }).concat(kind);
+  return Object.assign({}, c, { title: b ? chgWhat(b) + old : c.title, lines: lines });
+}
 // Partner money in (capital, or a vendor paid directly from a partner's pocket) and out (drawings) is always put to the other partner, new, edited or deleted, whatever its age.
 function chgPartnerMoney(b) { return !!(b && (b.capital || b.payout || b.direct)); }   // direct = a partner paid a vendor from their own pocket (adds to their capital)
 function chgPartnerTitle(b) { return (b.direct ? 'Partner paid a vendor directly' : 'Partner money ' + (b.capital ? 'in' : 'out')) + ' · ' + (b.partner || '—'); }
@@ -7316,12 +7331,13 @@ function chgWatchBank(entry) {
   var info = function () { return [plInr(entry.amount) + ' on ' + _fmtDay(entry.date) + (entry.direct && entry.category ? ' · ' + entry.category : '') + (entry.desc ? ' · ' + entry.desc : '') + (entry.payout ? ' (' + (entry.source === 'cash' ? 'from the cash drawer' : 'from the bank') + ')' : '')]; };
   if (chgPartnerMoney(entry) || chgPartnerMoney(prior)) {
     if (!prior) { chgPush('partner', 'add', entry.id, chgPartnerTitle(entry) + old, info()); return; }
-    var L = chgBankDiff(prior, entry); if (!!prior.capital !== !!entry.capital || !!prior.payout !== !!entry.payout || !!prior.direct !== !!entry.direct) L.push('Type ' + chgPartnerTitle(prior) + ' → ' + chgPartnerTitle(entry));
-    chgPush('partner', 'edit', entry.id, chgPartnerTitle(entry) + old, L); return;
+    var L = chgBankDiff(prior, entry), how = function (b) { return !!b.capital + '|' + !!b.payout + '|' + !!b.direct; };
+    if (how(prior) !== how(entry)) L = L.filter(function (l) { return !/^Partner /.test(l); }).concat('Was: ' + chgHow(prior), 'Now: ' + chgHow(entry));
+    chgPush('partner', 'edit', entry.id, chgWhat(entry) + old, L); return;
   }
   if (!prior) { if (old) chgPush('bank', 'add', entry.id, chgBankLabel(entry) + old, info()); return; }
   if (!old && !chgBankStale(prior) && (!prior.addedBy || chgSame(prior.addedBy, chgMe()))) return;
-  chgPush('bank', 'edit', entry.id, chgBankLabel(prior) + old, chgBankDiff(prior, entry));
+  chgPush('bank', 'edit', entry.id, chgWhat(entry) + old, chgBankDiff(prior, entry));
 }
 function chgWatchBankDelete(b) {
   if (!b || !currentUser) return;
@@ -7380,11 +7396,11 @@ function showChanges() {
   document.getElementById('drill-title').textContent = items.length ? items.length + ' open' : 'All clear';
   document.getElementById('drill-sub').textContent = 'Staff changes after the day closed, deleted records, late entries and register-vs-Pet Pooja mismatches are for each partner to tick. What the other partner changes comes to you as an FYI. Ticking clears it from your list only.';
   var when = function (iso) { try { return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }); } catch (e) { return iso; } };
-  var verb = { edit: 'Changed', delete: 'Deleted', late: 'Entered late', mismatch: 'Does not match', add: 'New' };
-  document.getElementById('drill-list').innerHTML = items.length ? items.map(function (c) {
+  var verb = { edit: 'Changed', delete: 'Deleted', late: 'Entered late', add: 'Added' };
+  document.getElementById('drill-list').innerHTML = items.length ? items.map(chgPlain).map(function (c) {
     var open = (c.kind === 'cash' || c.kind === 'pp') && c.action !== 'delete' ? '<button class="bridge-btn" onclick="closeExpenseDrill();openCashDay(\'' + c.ref + '\')">Open day</button>' : '';
     var tick = '<button class="btn" onclick="chgTick(\'' + c.id + '\')">' + (chgIsPartner(c.by) ? 'Seen ✓' : 'Known ✓') + '</button>';
-    return '<div class="chg-it"><div class="chg-top"><b>' + esc(c.title) + '</b><small>' + (verb[c.action] || c.action) + '</small></div><div class="chg-by">' + (c.kind === 'pp' ? 'Checked automatically against Pet Pooja' : esc(c.by || '—') + ' · ' + esc(when(c.at))) + '</div>' +
+    return '<div class="chg-it"><div class="chg-top"><b>' + esc(c.title) + '</b>' + (c.kind === 'pp' ? '<small>Does not match</small>' : '') + '</div><div class="chg-by">' + (c.kind === 'pp' ? 'Checked automatically against Pet Pooja' : verb[c.action] + ' by ' + esc(c.by || '—') + ' on ' + esc(when(c.at))) + '</div>' +
       (c.lines || []).map(function (l) { return '<div class="chg-ln">' + esc(l) + '</div>'; }).join('') + '<div class="chg-btns">' + tick + open + '</div></div>';
   }).join('') : '<div class="log-empty">Nothing to check ✓</div>';
   document.getElementById('drill-overlay').style.display = 'block';

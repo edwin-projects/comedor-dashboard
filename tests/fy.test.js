@@ -187,6 +187,18 @@ const tests = {
       is('31 March can be finished on 1 April without a question', [asked.length, (await flags(p)).filter(f => /finished/.test(f[2]))], [0, []]);
     });
   },
+  async reviewWords() {
+    await at('2026-12-25T12:00:00+05:30', '2026-12-24', async p => {
+      const seen = () => p.evaluate(() => { currentUser = getUsers().find(u => u.name === 'PRATHVI'); showChanges(); currentUser = getUsers().find(u => u.name === 'EDWIN'); return [...document.querySelectorAll('.chg-it')].filter(x => !/Pet Pooja/.test(x.textContent)).map(x => [x.querySelector('.chg-top').textContent, x.querySelector('.chg-by').textContent.replace(/ on .*/, ''), ...[...x.querySelectorAll('.chg-ln')].map(l => l.textContent)]); });
+      const want = ['VEGETABLES · ₹2,000 · 14 Dec 2026', 'Changed by EDWIN', 'Was: paid from the bank', 'Now: paid by Edwin personally (adds to Edwin’s capital)'];
+      await p.evaluate(() => { const b = loadBankEntries().find(x => x.id === 'v2026-12-14'); saveBankExpense(Object.assign({}, b, { direct: true, capital: false, payout: false, partner: 'EDWIN' })); });
+      is('who paid: was and now', await seen(), [want]);
+      await p.evaluate(() => { localStorage.setItem(CHG_KEY, '[]'); chgPush('partner', 'edit', 'v2026-12-14', 'Partner paid a vendor directly · Edwin', ['Partner — → EDWIN', 'Type Partner money out · — → Partner paid a vendor directly · Edwin']); });
+      is('an older flag reads the same', await seen(), [want]);
+      await p.evaluate(() => { localStorage.setItem(CHG_KEY, '[]'); const b = loadBankEntries().find(x => x.id === 'cap1'); saveBankExpense(Object.assign({}, b, { amount: 60000, payout: true, capital: false })); });
+      is('capital turned into a withdrawal', await seen(), [['CAPITAL INFUSION · ₹60,000 · 10 Dec 2026', 'Changed by EDWIN', 'Amount ₹50,000 → ₹60,000', 'Was: money put in by Edwin (adds to Edwin’s capital)', 'Now: money taken out by Edwin (reduces Edwin’s capital)']]);
+    });
+  },
 };
 (async () => {
   browser = await chromium.launch();
