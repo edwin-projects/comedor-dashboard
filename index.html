@@ -649,17 +649,22 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 .pp-flag.info { background: var(--surface2); border: 1px solid var(--border); color: var(--text3); }
 /* Cash Dashboard */
 .dash-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
-.dfbtn { padding: 3.5px 8px; background: var(--surface2); border: 1px solid var(--border); color: var(--text2); border-radius: 6px; cursor: pointer; font-size: 9.5px; font-family: 'Inter', sans-serif; letter-spacing: 0.4px; text-transform: uppercase; white-space: nowrap; transition: all 0.2s; }
+.dfbtn { padding: 3.5px 7px; background: var(--surface2); border: 1px solid var(--border); color: var(--text2); border-radius: 6px; cursor: pointer; font-size: 9.5px; font-family: 'Inter', sans-serif; letter-spacing: 0.4px; text-transform: uppercase; white-space: nowrap; transition: all 0.2s; }
 .dfbtn:hover { border-color: var(--accent); color: var(--accent); }
 .dfbtn.active { background: linear-gradient(135deg, #F0D488 0%, #C9A040 52%, #A9812C 100%); border-color: #C9A040; color: #201700; font-weight: 700; box-shadow: 0 2px 9px rgba(201,160,64,0.30); }
-.dfselect { -webkit-appearance: none; appearance: none; padding-right: 20px;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'><path d='M1 1l4 4 4-4' fill='none' stroke='%2390A89A' stroke-width='1.5' stroke-linecap='round'/></svg>");
-  background-repeat: no-repeat; background-position: right 7px center; }
-.dfselect:hover { background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'><path d='M1 1l4 4 4-4' fill='none' stroke='%23C9A040' stroke-width='1.5' stroke-linecap='round'/></svg>"); }
-.dfselect.active { color: #201700 !important;
-  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'><path d='M1 1l4 4 4-4' fill='none' stroke='%23201700' stroke-width='1.8' stroke-linecap='round'/></svg>") no-repeat right 7px center,
-    linear-gradient(135deg, #F0D488 0%, #C9A040 52%, #A9812C 100%); }
-.dfselect option { background: var(--surface); color: var(--text); font-weight: 400; }
+.dfpick::after { content:''; display:inline-block; width:4px; height:4px; margin:0 1px 2px 6px; border:solid currentColor; border-width:0 1.4px 1.4px 0; transform:rotate(45deg); }
+/* Period picker: years on top, the whole year, then its months by quarter */
+.pp-years { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+.pp-years .pp-b { flex:1 1 96px; }
+.pp-b { min-height:46px; padding:6px 8px; border-radius:10px; border:1px solid var(--border); background:linear-gradient(135deg,#46514B 0%,#343E39 52%,#2A332F 100%); color:var(--text); font-family:'Inter',sans-serif; font-size:13px; font-weight:600; cursor:pointer; }
+[data-theme="light"] .pp-b { background:linear-gradient(135deg,#F4F6F4 0%,#DCE2DD 52%,#C9D1CB 100%); }
+.pp-b small { display:block; margin-top:1px; font-size:10px; font-weight:400; opacity:.7; }
+.pp-b.on, [data-theme="light"] .pp-b.on { background:linear-gradient(135deg,#F0D488 0%,#C9A040 52%,#A9812C 100%); border-color:#C9A040; color:#201700; box-shadow:0 2px 9px rgba(201,160,64,0.30); }
+.pp-years .pp-b.at { border-color:#C9A040; box-shadow:inset 0 0 0 1px #C9A040; }
+.pp-b:disabled { opacity:.3; cursor:default; }
+.pp-all { width:100%; margin-bottom:6px; }
+.pp-q { display:grid; grid-template-columns:30px repeat(3,minmax(0,1fr)); gap:8px; align-items:center; margin-top:8px; }
+.pp-q > span { font-family:'Inter',sans-serif; font-size:11px; font-weight:600; letter-spacing:0.5px; color:var(--text3); }
 .dash-export-bar { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
 /* Collapsible / searchable log cards */
 .logcard { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); margin-bottom: 16px; overflow: hidden; }
@@ -1095,7 +1100,7 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
     <button class="dfbtn" data-f="week" onclick="setMenuFilter('week')">This Week</button>
     <button class="dfbtn" data-f="lastmonth" onclick="setMenuFilter('lastmonth')">Last Month</button>
     <button class="dfbtn" data-f="month" onclick="setMenuFilter('month')">This Month</button>
-    <select class="dfbtn dfselect" id="menu-month" onchange="setMenuMonth(this)" aria-label="Filter by month or financial year"></select>
+    <button class="dfbtn dfpick" id="menu-month" onclick="openPeriodPicker()" aria-haspopup="dialog">Month</button>
     <button class="dfbtn" data-f="ytd" onclick="setMenuFilter('ytd')">FY&nbsp;YTD</button>
     <button class="dfbtn" data-f="lifetime" onclick="setMenuFilter('lifetime')">Lifetime</button>
   </div>
@@ -1115,7 +1120,7 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
     <button class="dfbtn" data-f="week" onclick="setDashFilter('week')">This Week</button>
     <button class="dfbtn" data-f="lastmonth" onclick="setDashFilter('lastmonth')">Last Month</button>
     <button class="dfbtn" data-f="month" onclick="setDashFilter('month')">This Month</button>
-    <select class="dfbtn dfselect" id="dash-month" onchange="setDashMonth(this)" aria-label="Filter by month or financial year"></select>
+    <button class="dfbtn dfpick" id="dash-month" onclick="openPeriodPicker()" aria-haspopup="dialog">Month</button>
     <button class="dfbtn" data-f="ytd" onclick="setDashFilter('ytd')">FY&nbsp;YTD</button>
     <button class="dfbtn" data-f="lifetime" onclick="setDashFilter('lifetime')">Lifetime</button>
     <button class="dfbtn" data-f="custom" onclick="setDashFilter('custom')">Custom</button>
@@ -1876,8 +1881,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-24-5';
-const APP_BUILD = 99;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-25-1';
+const APP_BUILD = 100;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -4363,37 +4368,45 @@ function checkOpening() {
 // ─── CASH DASHBOARD ──────────────────────────────────────────────────────────
 let currentDashFilter = 'today';   // default view is always Today
 let dashCustomFrom = null, dashCustomTo = null;
-let dashMonthISO = null;           // 'YYYY-MM' when a month is picked from the month / year list
+let dashMonthISO = null;           // 'YYYY-MM' when a month is picked from the period picker
 let dashFY = null;                 // the year (2026 = FY 2026–27) when a whole year is picked there
 
-// The month / year list: one group per financial year, newest first, each starting with the whole year. Rebuilt when a
-// new month begins, so an app left open over 31 March gets the new year by itself.
-function populateMonthFilter(sel) {
-  const now = todayLocalISO().slice(0, 7), first = LEDGER_OPEN.slice(0, 7);
-  if (sel.dataset.upto === now) return;
-  let html = '<option value="">Month / Year</option>';
-  for (let y = fyNow(); y >= fyFirst(); y--) {
-    html += `<optgroup label="${fyName(y)}"><option value="FY${y}">${y === fyNow() ? 'This year so far' : 'Full year ' + fyName(y)}</option>`;
-    for (let i = 11; i >= 0; i--) {
-      const mo = (i + 3) % 12 + 1, iso = (mo > 3 ? y : y + 1) + '-' + String(mo).padStart(2, '0');
-      if (iso >= first && iso <= now) html += `<option value="${iso}">${MON3[mo]} ${iso.slice(0, 4)}</option>`;
+// The month / year picker: choose a financial year, then the whole of it or one of its months. Drawn when opened, so a new
+// month or year is there by itself.
+function pickedPeriod() { return currentDashFilter === 'specificmonth' ? dashMonthISO || '' : currentDashFilter === 'fy' ? 'FY' + dashFY : ''; }
+function openPeriodPicker(y) {
+  const cur = currentDashFilter === 'ytd' ? 'FY' + fyNow() : pickedPeriod(), now = todayLocalISO().slice(0, 7), first = LEDGER_OPEN.slice(0, 7);
+  if (y == null) y = !cur ? fyNow() : /^FY/.test(cur) ? Number(cur.slice(2)) : fyOf(cur + '-01');
+  const btn = (v, text, small, cls, off) => `<button type="button" class="pp-b ${cls || ''}${v === cur ? ' on' : ''}" onclick="choosePeriod('${v}')"${off ? ' disabled' : ''}>${text}<small>${small}</small></button>`;
+  let html = '<div class="pp-years">';
+  for (let i = fyNow(); i >= fyFirst(); i--) html += `<button type="button" class="pp-b${i === y ? ' at' : ''}" aria-pressed="${i === y}" onclick="openPeriodPicker(${i})">${fyName(i)}</button>`;
+  html += '</div>' + btn('FY' + y, y === fyNow() ? 'Year so far' : 'Full year', '1 Apr ' + y + ' – ' + _fmtDay(y === fyNow() ? todayLocalISO() : fyRange(y).to), 'pp-all');
+  for (let q = 0; q < 4; q++) {
+    html += `<div class="pp-q"><span>Q${q + 1}</span>`;
+    for (let i = q * 3; i < q * 3 + 3; i++) {
+      const mo = (i + 3) % 12 + 1, yr = mo > 3 ? y : y + 1, iso = yr + '-' + String(mo).padStart(2, '0');
+      html += btn(iso, MON3[mo], yr, '', iso < first || iso > now);
     }
-    html += '</optgroup>';
+    html += '</div>';
   }
-  sel.innerHTML = html;
-  sel.dataset.upto = now;
+  document.getElementById('drill-kicker').textContent = 'Choose a period';
+  document.getElementById('drill-title').textContent = '';
+  document.getElementById('drill-sub').textContent = '';
+  document.getElementById('drill-list').innerHTML = html;
+  document.getElementById('drill-overlay').style.display = 'block';
+  document.getElementById('drill-modal').style.display = 'block';
 }
 // Dashboard and Menu share one period: show it on whichever bar is open.
 function syncPeriodBar(barId, selId, labelId) {
   const bar = document.getElementById(barId), sel = document.getElementById(selId), label = document.getElementById(labelId);
   if (!bar || !sel || !label) return;
-  populateMonthFilter(sel);
   bar.querySelectorAll('button.dfbtn').forEach(b => b.classList.toggle('active', b.dataset.f === currentDashFilter));
-  sel.value = currentDashFilter === 'specificmonth' ? (dashMonthISO || '') : currentDashFilter === 'fy' ? 'FY' + dashFY : '';
-  sel.classList.toggle('active', !!sel.value);
+  const v = pickedPeriod();
+  sel.textContent = !v ? 'Month' : /^FY/.test(v) ? fyName(dashFY).replace(' 20', ' ') : MON3[+v.slice(5)] + ' ’' + v.slice(2, 4);   // short, so the bar stays on two lines; the full dates are just below it
+  sel.classList.toggle('active', !!v);
   label.textContent = periodLabel();
 }
-// A pick from the month / year list.
+// A financial year ('FY2026') or a month ('2026-12').
 function pickPeriod(v) {
   if (/^FY/.test(v)) { dashFY = Number(v.slice(2)); currentDashFilter = dashFY === fyNow() ? 'ytd' : 'fy'; }
   else { currentDashFilter = 'specificmonth'; dashMonthISO = v; }
@@ -4418,12 +4431,12 @@ function setDashFilter(filter) {
   else renderDashboard();
 }
 
-// Month / year list: filter the whole dashboard to one month or one financial year.
-function setDashMonth(sel) {
-  if (!sel.value) return;   // placeholder chosen — ignore
-  pickPeriod(sel.value);
+// A period tapped in the picker, on a bar of the chart or on the April reminder.
+function choosePeriod(v) {
+  pickPeriod(v);
   document.getElementById('custom-range').style.display = 'none';
-  renderDashboard();
+  closeExpenseDrill();
+  renderActivePanel();
 }
 
 // Picking the From date flows straight into the To date — clamp To to be ≥ From
@@ -4487,7 +4500,7 @@ function computeDashRange() {
     case 'ytd':
       from = fyRange(fyNow()).from; to = todayStr; break;
     case 'fy':
-      ({ from, to } = fyRange(dashFY)); break;   // a whole year picked from the month / year list
+      ({ from, to } = fyRange(dashFY)); break;   // a whole year picked from the period picker
     case 'lifetime':
       from = '1970-01-01'; to = '2999-12-31'; break;   // everything, since day 1
     case 'specificmonth': {
@@ -6146,7 +6159,7 @@ function renderYearBanner() {
   if (!el) return;
   if (today.slice(5, 7) !== '04' || y < fyFirst()) { el.innerHTML = ''; return; }
   const n = yearTodo(y).length;
-  el.innerHTML = `<div class="ds-row ds-info chg-banner" onclick="pickPeriod('FY${y}');renderDashboard()"><span class="ds-ic">ⓘ</span><span class="ds-tx">${fyName(y)} has ended · ${n ? n + ' to finish' : 'see the year summary'} ▸</span></div>`;
+  el.innerHTML = `<div class="ds-row ds-info chg-banner" onclick="choosePeriod('FY${y}')"><span class="ds-ic">ⓘ</span><span class="ds-tx">${fyName(y)} has ended · ${n ? n + ' to finish' : 'see the year summary'} ▸</span></div>`;
 }
 
 // ─── SALES BY MONTH (12-bar fiscal-year chart on the dashboard) ──────────────
@@ -6233,7 +6246,7 @@ function mscShort2(v) {
 // Diverging bar chart: sales rise above a zero line, expenses hang mirrored
 // below it (each with its rupee figure), and the month's net shows as a light
 // coloured +/- at the top of every column. Tapping a month filters the whole
-// dashboard to it, exactly like the Months dropdown.
+// dashboard to it, exactly like the period picker.
 let _chartFY = null, _chartFor = '';   // the year on the chart, and the period it was opened for
 function stepChartFY(n) {
   _chartFY += n;
@@ -6256,7 +6269,7 @@ function monthlySalesChartHtml(range) {
   data.months.forEach(m => {
     const ghost = m.future && !m.hasData && !m.hasExp;
     const cls = 'msc-col' + (ghost ? ' ghost' : '') + (m.current ? ' current' : '') + (m.key === selMonth ? ' sel' : '');
-    const tap = ghost ? '' : ` onclick="salesBarMonth('${m.key}')"`;
+    const tap = ghost ? '' : ` onclick="choosePeriod('${m.key}')"`;
     const sh = ghost ? 10 : Math.max(m.val > 0 ? 3 : 0, Math.round(m.val / max * BAR));
     const eh = ghost ? 10 : Math.max(m.exp > 0 ? 3 : 0, Math.round(m.exp / max * BAR));
     const netCls = m.net >= 0 ? 'pos' : 'neg';
@@ -6282,15 +6295,6 @@ function monthlySalesChartHtml(range) {
       <div class="msc-row msc-dn">${dn.join('')}</div>
     </div>
   </div>`;
-}
-// Tap a bar → filter the whole dashboard to that calendar month, exactly like
-// the Months dropdown (the 'specificmonth' filter). Re-uses the same state so
-// every tile (income, expenses, net, balances) recomputes for the month.
-function salesBarMonth(key) {
-  if (!/^\d{4}-\d{2}$/.test(key || '')) return;
-  pickPeriod(key);
-  document.getElementById('custom-range').style.display = 'none';
-  renderDashboard();
 }
 
 function bankCatOptions(force) {
@@ -7830,11 +7834,6 @@ function setMenuMetric(m, btn) {
 // matches the rest of the app; these just set that shared state and re-render.
 function setMenuFilter(filter) {
   currentDashFilter = filter;
-  renderMenu();
-}
-function setMenuMonth(sel) {
-  if (!sel.value) return;
-  pickPeriod(sel.value);
   renderMenu();
 }
 let menuQuery = '';

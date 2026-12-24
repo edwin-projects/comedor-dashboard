@@ -36,6 +36,7 @@ async function at(now, until, fn, user = 'EDWIN') {
   await ctx.route('**/*', r => r.request().url() === 'http://app.test/' ? r.fulfill({ contentType: 'text/html', body: PAGE }) : r.abort());
   await ctx.addInitScript(o => { if (!localStorage.length) for (const k in o) localStorage.setItem(k, o[k]); }, books(until));
   const page = await ctx.newPage(), errs = [], asked = [];
+  page.setDefaultTimeout(5000);
   page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'warning' || (m.type() === 'error' && !/ERR_FAILED/.test(m.text()))) errs.push(m.text()); });
   page.on('dialog', d => { asked.push(d.message()); page._yes === false ? d.dismiss() : d.accept(); });
   await page.clock.install({ time: new Date(now) });
@@ -52,10 +53,10 @@ const tests = {
   async periods() {
     await at('2027-03-31T23:00:00+05:30', '2027-03-30', async p => {
       is('31 March is still the old year', (await show(p, 'ytd')).label, '1 Apr 2026 – 31 Mar 2027  ·  FY 2026–27 (Apr–Mar)');
-      is('newest year in the list', await p.evaluate(() => document.querySelector('#dash-month optgroup').label), 'FY 2026–27');
+      is('newest year in the list', await p.evaluate(() => (openPeriodPicker(), document.querySelector('.pp-years .pp-b').textContent)), 'FY 2026–27');
       await p.clock.setSystemTime(new Date('2027-04-01T00:05:00+05:30'));
       await p.evaluate(() => checkDayRollover());
-      is('left open over midnight: new year appears', await p.evaluate(() => [document.querySelector('#dash-month optgroup').label, document.querySelector('.msc-fy').textContent.replace(/[‹›]/g, '')]), ['FY 2027–28', 'FY 2027–28']);
+      is('left open over midnight: new year appears', await p.evaluate(() => [(openPeriodPicker(), document.querySelector('.pp-years .pp-b').textContent), document.querySelector('.msc-fy').textContent.replace(/[‹›]/g, '')]), ['FY 2027–28', 'FY 2027–28']);
     });
     await at('2027-04-10T12:00:00+05:30', '2027-04-09', async p => {
       const full = await show(p, 'FY2026');
@@ -71,14 +72,28 @@ const tests = {
       is('week across two years names one range', await p.evaluate(() => { currentDashFilter = 'custom'; dashCustomFrom = '2027-03-29'; dashCustomTo = '2027-04-04'; return periodLabel(); }), '29 Mar 2027 – 4 Apr 2027  ·  FY 2026–27 to FY 2027–28 (Apr–Mar)');
       await show(p, 'today');
       is('chart arrow back', await p.evaluate(() => { document.querySelector('.msc-step').click(); return document.querySelector('.msc-fy').textContent.replace(/[‹›]/g, ''); }), 'FY 2026–27');
-      is('a tapped bar opens that month', await p.evaluate(() => { document.querySelector('.msc-up .msc-col').click(); return [dashMonthISO, document.getElementById('dash-month').value]; }), ['2026-04', '2026-04']);
-      is('Menu shows the same period', await p.evaluate(() => { pickPeriod('FY2026'); showPanelDirect('menu'); renderMenu(); return [document.getElementById('menu-month').value, document.getElementById('menu-period').textContent.slice(-20)]; }), ['FY2026', 'FY 2026–27 (Apr–Mar)']);
+      is('a tapped bar opens that month', await p.evaluate(() => { document.querySelector('.msc-up .msc-col').click(); return [dashMonthISO, document.getElementById('dash-month').textContent]; }), ['2026-04', 'Apr ’26']);
+      is('Menu shows the same period', await p.evaluate(() => { pickPeriod('FY2026'); showPanelDirect('menu'); renderMenu(); return [document.getElementById('menu-month').textContent, document.getElementById('menu-period').textContent.slice(-20)]; }), ['FY 26–27', 'FY 2026–27 (Apr–Mar)']);
       is('… and so does the Dashboard bar', await p.evaluate(() => { setMenuFilter('ytd'); renderDashboard(); return document.querySelector('#dash-filters .active').dataset.f; }), 'ytd');
+    });
+    await at('2026-12-25T12:00:00+05:30', '2026-12-24', async p => {
+      await p.click('#dash-month');
+      is('picker: this year', await p.evaluate(() => [document.querySelector('.pp-all').textContent, [...document.querySelectorAll('.pp-q .pp-b:disabled')].map(b => b.textContent)]), ['Year so far1 Apr 2026 – 25 Dec 2026', ['Jan2027', 'Feb2027', 'Mar2027']]);
+      await p.click('.pp-q .pp-b:has-text("Oct")');
+      is('… a month', await p.evaluate(() => [document.getElementById('dash-month').textContent, computeDashRange().from, document.getElementById('drill-modal').style.display]), ['Oct ’26', '2026-10-01', 'none']);
+      await p.click('#dash-month'); is('… shows what is picked', await p.locator('.pp-b.on').allTextContents(), ['Oct2026']);
+      await p.click('.pp-years .pp-b:nth-child(2)');
+      is('… months before opening are off', await p.locator('.pp-q .pp-b:enabled').allTextContents(), ['Mar2026']);
+      await p.click('.pp-all');
+      is('… a whole year', await p.evaluate(() => [document.getElementById('dash-month').textContent, computeDashRange().to]), ['FY 25–26', '2026-03-31']);
+      await p.evaluate(() => setDashFilter('today')); is('… back to Today', await p.textContent('#dash-month'), 'Month');
+      await p.evaluate(() => showPanelDirect('menu')); await p.click('#menu-month'); await p.click('.pp-q .pp-b:has-text("Nov")');
+      is('… on the Menu tab', await p.textContent('#menu-month'), 'Nov ’26');
     });
     await at('2028-04-02T12:00:00+05:30', '2028-04-01', async p => {
       is('February of a leap year against 28 days', await p.evaluate(() => { pickPeriod('2028-02'); const c = dashCompareRange(computeDashRange()); return [c.from, c.to, c.label]; }), ['2027-02-01', '2027-02-28', 'Feb 2027']);
       is('full year against the year before', (await show(p, 'FY2027')).vs, 'vs FY 2026–27');
-      is('three years listed', await p.evaluate(() => [...document.querySelectorAll('#dash-month optgroup')].map(o => o.label)), ['FY 2028–29', 'FY 2027–28', 'FY 2026–27', 'FY 2025–26']);
+      is('three years listed', await p.evaluate(() => (openPeriodPicker(), [...document.querySelectorAll('.pp-years .pp-b')].map(o => o.textContent))), ['FY 2028–29', 'FY 2027–28', 'FY 2026–27', 'FY 2025–26']);
     });
   },
   async profitCheck() {
