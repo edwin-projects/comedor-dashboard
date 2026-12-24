@@ -1876,8 +1876,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-24-4';
-const APP_BUILD = 98;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-24-5';
+const APP_BUILD = 99;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -3980,6 +3980,7 @@ function submitEntry() {
     return;
   }
   errBox.style.display = 'none';
+  if (!okOldYear([date], date)) return;
 
   const me = currentUser ? currentUser.name : '';
   const editingThis = _editingEntry && _editingEntry.date === date;
@@ -4088,6 +4089,7 @@ function saveOpening() {
     return;
   }
   errBox.style.display = 'none';
+  if (!okOldYear([date], date)) return;
 
   const me = currentUser ? currentUser.name : '';
   const existing = loadEntries().find(e => e.date === date);
@@ -4135,6 +4137,7 @@ function saveSales() {
     errBox.style.display = 'block'; errBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return;
   }
   errBox.style.display = 'none';
+  if (!okOldYear([date], date)) return;
 
   const cash = money('f-cash'), upi = money('f-upi'), card = money('f-card');
   const totalSales = cash + upi + card;
@@ -4187,6 +4190,7 @@ function saveCashExpenses() {
     errBox.style.display = 'block'; errBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return;
   }
   errBox.style.display = 'none';
+  if (!okOldYear([date], date)) return;
 
   const me = currentUser ? currentUser.name : '';
   const existing = loadEntries().find(e => e.date === date);
@@ -5151,13 +5155,14 @@ function saveCashEditModal() {
   const totalSales = cash + upi + card;
   const closing = opening + cash - totalExpenses;
   const me = currentUser ? currentUser.name : '';
-  // Changing the date: don't clobber a different day, and clear the old record.
+  if (date !== _cashEditOrig && loadEntries().some(e => e.date === date)) return err('There is already a cash entry on ' + _fmtDay(date) + '.');
+  if (!okOldYear([date, _cashEditOrig])) return;
+  // Changing the date: clear the old record.
   if (date !== _cashEditOrig) {
-    if (loadEntries().some(e => e.date === date)) return err('There is already a cash entry on ' + _fmtDay(date) + '.');
     const list = loadEntries().filter(e => e.date !== _cashEditOrig);
     lsSet('comedor_entries', JSON.stringify(list));
     if (_db) syncOp('remove', 'comedor/entries/' + _cashEditOrig.replace(/-/g, '_'));
-    try { chgPush('cash', 'edit', date, 'Cash register · ' + _fmtDay(_cashEditOrig), ['Whole day moved to ' + _fmtDay(date)]); } catch (e) {}
+    try { chgPush('cash', 'edit', date, 'Cash register · ' + _fmtDay(_cashEditOrig) + oldYearTag([_cashEditOrig, date]), ['Whole day moved to ' + _fmtDay(date)]); } catch (e) {}
   }
   const rec = Object.assign({}, orig, { date, opening, cash, upi, card, totalSales, expenses: filled, totalExpenses, closing, editedBy: me, editedAt: new Date().toLocaleString('en-IN') });
   saveEntry(rec);
@@ -5171,7 +5176,7 @@ function deleteEntry(date) {
   if (!entry) return;
   if (!canEditCash(entry.addedBy)) { alert('Only ' + (entry.addedBy || 'the person who added this') + ' or a partner can delete this entry.'); return; }
   const when = new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
-  if (!confirm('Delete the cash register entry for ' + when + '? This removes that day\'s record.')) return;
+  if (!confirm('Delete the cash register entry for ' + when + '? This removes that day\'s record.' + oldYearNote([date]))) return;
   try { chgWatchCashDelete(entry); } catch (e) {}
   const list = loadEntries().filter(e => e.date !== date);
   lsSet('comedor_entries', JSON.stringify(list));
@@ -6411,6 +6416,7 @@ function saveBankEditModal() {
   if ((type === 'expense' || type === 'direct') && !category) return err('Category is required');
   if ((type === 'expense' || type === 'direct') && !desc) return err('Payee / description is required');
   if ((type === 'payout' || type === 'capital' || type === 'direct') && !by) return err('Pick the partner');
+  if (!okOldYear([date, editing.date])) return;
   const me = currentUser ? currentUser.name : '';
   let fields;
   if (type === 'payout')       fields = { date, amount, partner: by, source: source || 'idfc', desc };
@@ -6443,6 +6449,7 @@ function submitBankExpense() {
 
   const editing = (_editingBankId ? loadBankEntries().find(x => x.id === _editingBankId) : null);
   const useEdit = editing && !editing.capital && !editing.direct;
+  if (!okOldYear([date, useEdit && editing.date])) return;
   const me = currentUser ? currentUser.name : '';
   let entry;
   if (useEdit) {
@@ -6479,6 +6486,7 @@ function submitCapital() {
   const me = currentUser ? currentUser.name : '';
   const editing = (_editingBankId ? loadBankEntries().find(x => x.id === _editingBankId) : null);
   const useEdit = editing && (editing.capital || editing.direct);
+  if (!okOldYear([date, useEdit && editing.date])) return;
   const fields = isDirect
     ? { date, amount, partner: by, category: cat, desc: note, capital: false, direct: true }
     : { date, amount, partner: by, category: '', desc: note || 'Capital infusion', capital: true, direct: false };
@@ -6846,6 +6854,7 @@ function submitPayout() {
   const me = currentUser ? currentUser.name : '';
   const editing = (_editingBankId ? loadBankEntries().find(x => x.id === _editingBankId) : null);
   const useEdit = editing && editing.payout;
+  if (!okOldYear([date, useEdit && editing.date])) return;
   const fields = { date, amount, partner: by, kind: 'drawing', source, desc: note, payout: true, capital: false, direct: false };
   const entry = useEdit
     ? Object.assign({}, editing, fields, { editedBy: me, editedAt: new Date().toLocaleString('en-IN') })
@@ -6862,8 +6871,9 @@ function submitPayout() {
 }
 
 function deleteBankExpense(id) {
-  if (!confirm('Delete this bank entry?')) return;
-  try { chgWatchBankDelete(loadBankEntries().find(function (b) { return b.id === id; })); } catch (e) {}
+  const b = loadBankEntries().find(x => x.id === id);
+  if (!confirm('Delete this bank entry?' + oldYearNote([b && b.date]))) return;
+  try { chgWatchBankDelete(b); } catch (e) {}
   const list = loadBankEntries().filter(b => b.id !== id);
   lsSet('comedor_bank', JSON.stringify(list));
   if (_db) syncOp('remove', 'comedor/bank_expenses/' + id);
@@ -6964,7 +6974,10 @@ function saveLedgerRow() {
   const rows = loadLedger().map(r => r.slice());
   const idx = rows.findIndex((r, i) => _ledgerIdOf(r, i) === _editingLedgerId);
   if (idx < 0) { closeLedgerEdit(); return; }
+  if (!okOldYear([date, rows[idx][0]])) return;
+  const say = r => plInr(r[1]) + ' on ' + _fmtDay(r[0]) + ' · ' + (r[2] === 'E' ? 'Edwin' : 'Prathvi') + ' · ' + r[4], was = say(rows[idx]), old = oldYearTag([date, rows[idx][0]]);
   rows[idx] = [date, amount, by, bucket, UP(cat), _editingLedgerId];
+  if (old && was !== say(rows[idx])) chgPush('partner', 'edit', _editingLedgerId, 'Ledger entry · ' + UP(cat) + old, [was + ' → ' + say(rows[idx])]);
   saveLedger(rows);
   closeLedgerEdit();
   _afterLedgerChange();
@@ -6977,7 +6990,9 @@ function deleteLedgerRow(id) {
   const by = r[2] === 'E' ? 'Edwin' : 'Prathvi';
   if (!canEditBank(by)) { alert('Only ' + by + ' or a partner can delete this entry.'); return; }
   const when = new Date((r[0] || '') + 'T00:00:00').toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
-  if (!confirm('Delete the ledger entry “' + (r[4] || '') + '” (' + when + ', ₹' + Number(r[1] || 0).toLocaleString('en-IN') + ')? This updates the P&L and capital.')) return;
+  if (!confirm('Delete the ledger entry “' + (r[4] || '') + '” (' + when + ', ₹' + Number(r[1] || 0).toLocaleString('en-IN') + ')? This updates the P&L and capital.' + oldYearNote([r[0]]))) return;
+  const old = oldYearTag([r[0]]);
+  if (old) chgPush('partner', 'delete', id, 'Ledger entry · ' + (r[4] || '—') + old, ['Deleted: ' + plInr(r[1]) + ' on ' + _fmtDay(r[0]) + ' · ' + by]);
   // Rows from loadLedger() already carry a stable id in r[5], so a plain filter is
   // safe — remaining ids don't shift.
   const next = rows.filter((x, i) => _ledgerIdOf(x, i) !== id);
@@ -7205,6 +7220,8 @@ function saveProfitSplit() {
   inputs.forEach(function (i) { var v = parseFloat(String(i.value).replace(/,/g, '')); if (!(v >= 0)) v = 0; cfg[i.getAttribute('data-name')] = v; sum += v; });
   if (Math.abs(sum - 100) > 0.001) { if (err) err.textContent = 'Shares add up to ' + (Math.round(sum * 100) / 100) + '% — they must total 100%.'; return; }
   if (err) err.textContent = '';
+  var starts = [fyRange(y).from]; if (!okOldYear(starts)) return;
+  if (oldYearTag(starts)) chgPush('split', 'edit', 'FY' + y, 'Profit split' + oldYearTag(starts), [splitSince(y) + ': ' + Object.keys(cfg).map(function (n) { return splitLabel(n) + ' ' + (Number(splitFor(y)[n]) || 0) + '% → ' + cfg[n] + '%'; }).join(' · ')]);
   var all = loadProfitSplit(), by = Object.assign({}, all.byFY);
   if (y > fyFirst()) { by['FY' + y] = cfg; cfg = Object.assign({}, all); }
   if (Object.keys(by).length) cfg.byFY = by;
@@ -7221,6 +7238,20 @@ function saveProfitSplit() {
 // A cash day edited/deleted/entered late, a bank entry edited or deleted after it was a day old (or by someone other than
 // who added it), or a deleted sales report is written to comedor/changes with what it was and what it became.
 // Each partner sees it until they tick it themselves; a partner's own changes reach only the other partner. Ticks are comedor/chgack.
+// A change dated in a finished financial year asks first and is always put to the partners. 31 March itself may still be
+// completed on 1 April, like any other day that is closed the next morning.
+function fyClosed(iso) { return !!iso && iso < fyRange(fyNow()).from && todayLocalISO() > isoAdd(iso, 1); }
+function oldYearTag(dates) { var d = dates.filter(fyClosed).sort()[0]; return d ? ' · ' + fyName(fyOf(d)) + ' (finished year)' : ''; }
+function oldYearNote(dates) {
+  var ys = dates.filter(fyClosed).map(fyOf).sort().filter(function (y, i, a) { return a.indexOf(y) === i; }).map(fyName);
+  return ys.length ? '\n\n' + ys.join(' and ') + ' has ended. This changes the figures of a finished year, and it goes to the partners’ review list.' : '';
+}
+var _oldYearOk = {};   // the cash form saves one day in several steps: ask once per day
+function okOldYear(dates, onceFor) {
+  var note = oldYearNote(dates); if (!note || (onceFor && _oldYearOk[onceFor])) return true;
+  var ok = confirm(note.trim() + '\n\nGo on?'); if (ok && onceFor) _oldYearOk[onceFor] = true;
+  return ok;
+}
 var CHG_KEY = 'comedor_changes', CHGACK_KEY = 'comedor_chgack';
 function chgLoad() { try { return JSON.parse(localStorage.getItem(CHG_KEY) || '[]'); } catch (e) { return []; } }
 function chgAcks() { try { return JSON.parse(localStorage.getItem(CHGACK_KEY) || '{}') || {}; } catch (e) { return {}; } }
@@ -7250,14 +7281,14 @@ function chgCashDiff(a, b) {
 function chgWatchCash(entry) {
   if (!currentUser || !entry || !entry.date) return;
   var today = todayLocalISO(); if (entry.date >= today) return;
-  var prior = loadEntries().find(function (e) { return e.date === entry.date; }), title = 'Cash register · ' + _fmtDay(entry.date), late = today > isoAdd(entry.date, 1);
+  var prior = loadEntries().find(function (e) { return e.date === entry.date; }), title = 'Cash register · ' + _fmtDay(entry.date) + oldYearTag([entry.date]), late = today > isoAdd(entry.date, 1);
   if (!prior) { if (late) chgPush('cash', 'late', entry.date, title, ['Day entered late: sales ' + plInr(entry.totalSales) + ', expenses ' + plInr(entry.totalExpenses)]); return; }
   if (!late && (!prior.addedBy || chgSame(prior.addedBy, chgMe()))) return;
   chgPush('cash', 'edit', entry.date, title, chgCashDiff(prior, entry));
 }
 function chgWatchCashDelete(entry) {
   if (!entry || entry.date >= todayLocalISO()) return;
-  chgPush('cash', 'delete', entry.date, 'Cash register · ' + _fmtDay(entry.date), ['Whole day deleted: sales ' + plInr(entry.totalSales) + ' (cash ' + plInr(entry.cash) + ' · UPI ' + plInr(entry.upi) + ' · card ' + plInr(entry.card) + '), expenses ' + plInr(entry.totalExpenses) + ', closing ' + plInr(entry.closing)]);
+  chgPush('cash', 'delete', entry.date, 'Cash register · ' + _fmtDay(entry.date) + oldYearTag([entry.date]), ['Whole day deleted: sales ' + plInr(entry.totalSales) + ' (cash ' + plInr(entry.cash) + ' · UPI ' + plInr(entry.upi) + ' · card ' + plInr(entry.card) + '), expenses ' + plInr(entry.totalExpenses) + ', closing ' + plInr(entry.closing)]);
 }
 // A bank entry's age comes from its id ("b" + the millisecond it was created); older ids fall back to the payment date.
 function chgBankStale(b) {
@@ -7277,21 +7308,23 @@ function chgPartnerMoney(b) { return !!(b && (b.capital || b.payout || b.direct)
 function chgPartnerTitle(b) { return (b.direct ? 'Partner paid a vendor directly' : 'Partner money ' + (b.capital ? 'in' : 'out')) + ' · ' + (b.partner || '—'); }
 function chgWatchBank(entry) {
   if (!currentUser || !entry) return;
-  var prior = loadBankEntries().find(function (b) { return b.id === entry.id; });
+  var prior = loadBankEntries().find(function (b) { return b.id === entry.id; }), old = oldYearTag([entry.date, prior && prior.date]);
+  var info = function () { return [plInr(entry.amount) + ' on ' + _fmtDay(entry.date) + (entry.direct && entry.category ? ' · ' + entry.category : '') + (entry.desc ? ' · ' + entry.desc : '') + (entry.payout ? ' (' + (entry.source === 'cash' ? 'from the cash drawer' : 'from the bank') + ')' : '')]; };
   if (chgPartnerMoney(entry) || chgPartnerMoney(prior)) {
-    if (!prior) { chgPush('partner', 'add', entry.id, chgPartnerTitle(entry), [plInr(entry.amount) + ' on ' + _fmtDay(entry.date) + (entry.direct && entry.category ? ' · ' + entry.category : '') + (entry.desc ? ' · ' + entry.desc : '') + (entry.payout ? ' (' + (entry.source === 'cash' ? 'from the cash drawer' : 'from the bank') + ')' : '')]); return; }
+    if (!prior) { chgPush('partner', 'add', entry.id, chgPartnerTitle(entry) + old, info()); return; }
     var L = chgBankDiff(prior, entry); if (!!prior.capital !== !!entry.capital || !!prior.payout !== !!entry.payout || !!prior.direct !== !!entry.direct) L.push('Type ' + chgPartnerTitle(prior) + ' → ' + chgPartnerTitle(entry));
-    chgPush('partner', 'edit', entry.id, chgPartnerTitle(entry), L); return;
+    chgPush('partner', 'edit', entry.id, chgPartnerTitle(entry) + old, L); return;
   }
-  if (!prior) return;
-  if (!chgBankStale(prior) && (!prior.addedBy || chgSame(prior.addedBy, chgMe()))) return;
-  chgPush('bank', 'edit', entry.id, chgBankLabel(prior), chgBankDiff(prior, entry));
+  if (!prior) { if (old) chgPush('bank', 'add', entry.id, chgBankLabel(entry) + old, info()); return; }
+  if (!old && !chgBankStale(prior) && (!prior.addedBy || chgSame(prior.addedBy, chgMe()))) return;
+  chgPush('bank', 'edit', entry.id, chgBankLabel(prior) + old, chgBankDiff(prior, entry));
 }
 function chgWatchBankDelete(b) {
   if (!b || !currentUser) return;
-  if (chgPartnerMoney(b)) { chgPush('partner', 'delete', b.id, chgPartnerTitle(b), ['Deleted: ' + plInr(b.amount) + ' on ' + _fmtDay(b.date) + (b.desc ? ' · ' + b.desc : '')]); return; }
-  if (!chgBankStale(b) && (!b.addedBy || chgSame(b.addedBy, chgMe()))) return;
-  chgPush('bank', 'delete', b.id, chgBankLabel(b), ['Deleted: ' + plInr(b.amount) + ' on ' + _fmtDay(b.date) + ' · ' + (b.desc || '—') + (b.addedBy ? ' (entered by ' + b.addedBy + ')' : '')]);
+  var old = oldYearTag([b.date]);
+  if (chgPartnerMoney(b)) { chgPush('partner', 'delete', b.id, chgPartnerTitle(b) + old, ['Deleted: ' + plInr(b.amount) + ' on ' + _fmtDay(b.date) + (b.desc ? ' · ' + b.desc : '')]); return; }
+  if (!old && !chgBankStale(b) && (!b.addedBy || chgSame(b.addedBy, chgMe()))) return;
+  chgPush('bank', 'delete', b.id, chgBankLabel(b) + old, ['Deleted: ' + plInr(b.amount) + ' on ' + _fmtDay(b.date) + ' · ' + (b.desc || '—') + (b.addedBy ? ' (entered by ' + b.addedBy + ')' : '')]);
 }
 // Days where the register's cash / card / UPI differ from Pet Pooja's own split for that day (Pet Pooja is the one source staff
 // don't type into), or Pet Pooja has sales and the register has none. Worked out fresh every time, so it can't be edited away;
@@ -7633,7 +7666,7 @@ function saveIncomeRecord(rec) {
   if (_db) syncOp('set', 'comedor/income/' + rec.id, rec);
 }
 function deleteIncomeRecord(id) {
-  try { var r = loadIncome().find(function (x) { return x.id === id; }); if (r) chgPush('income', 'delete', id, 'Sales report · ' + r.from + (r.to !== r.from ? ' to ' + r.to : ''), ['Deleted sales report: ' + plInr(r.gross) + ' gross, uploaded by ' + (r.uploadedBy || '—')]); } catch (e) {}
+  try { var r = loadIncome().find(function (x) { return x.id === id; }); if (r) chgPush('income', 'delete', id, 'Sales report · ' + r.from + (r.to !== r.from ? ' to ' + r.to : '') + oldYearTag([r.from]), ['Deleted sales report: ' + plInr(r.gross) + ' gross, uploaded by ' + (r.uploadedBy || '—')]); } catch (e) {}
   lsSet('comedor_income', JSON.stringify(loadIncome().filter(r => r.id !== id)));
   if (_db) syncOp('remove', 'comedor/income/' + id);
 }
@@ -8072,7 +8105,13 @@ function showPetpoojaPreview(rec) {
 }
 function confirmPetpooja() {
   if (!_ppPending) return;
-  saveIncomeRecord(_ppPending);
+  // A missing report for a finished year is simply added; replacing one that is already there changes that year's sales.
+  const r = _ppPending, was = loadIncome().find(x => x.id === r.id), old = was && oldYearTag([r.from]);
+  if (old && Math.round(was.gross) !== Math.round(r.gross)) {
+    if (!okOldYear([r.from])) return;
+    chgPush('income', 'edit', r.id, 'Sales report · ' + r.from + (r.to !== r.from ? ' to ' + r.to : '') + old, ['Sales ' + plInr(was.gross) + ' → ' + plInr(r.gross)]);
+  }
+  saveIncomeRecord(r);
   btnFlash('pp-confirm-btn', 'Saving…', 'Saved ✓', 'Save this sales report ✓');
   _ppPending = null;
   renderIncomeList();
@@ -8105,7 +8144,7 @@ function togglePpArchive() {
   a.style.display = open ? 'none' : 'block';
   if (b) b.textContent = open ? b.dataset.label : 'Hide archived reports ⌃';
 }
-function removeIncome(id) { if (!confirm('Delete this sales report? Dashboard income will update.')) return; deleteIncomeRecord(id); renderIncomeList(); if (document.getElementById('panel-dashboard').classList.contains('active')) renderDashboard(); }
+function removeIncome(id) { const r = loadIncome().find(x => x.id === id); if (!confirm('Delete this sales report? Dashboard income will update.' + oldYearNote([r && r.from]))) return; deleteIncomeRecord(id); renderIncomeList(); if (document.getElementById('panel-dashboard').classList.contains('active')) renderDashboard(); }
 
 // Added-by chips (index-based onclick so names with quotes/dots are safe)
 function byChipsHTML(p, src) {
@@ -8525,6 +8564,7 @@ function showStmtPreview(parsed, source) {
 function importStatementDebits() {
   const debits = _stmtDebits;
   if (!Array.isArray(debits) || !debits.length) return;
+  if (!okOldYear(debits.map(p => normalizeDate(p.date)))) return;
   debits.forEach((p, i) => {
     const entry = { id: 'b' + Date.now() + i, date: normalizeDate(p.date), amount: p.debit, category: '', desc: p.desc || 'Statement import', capital: false, addedBy: (currentUser ? currentUser.name : '') + ' (import)', at: new Date().toLocaleString('en-IN') };
     saveBankExpense(entry);
@@ -9199,7 +9239,8 @@ function bcDownloadUpload(f, t) {
 }
 // Remove one upload's date range (its transactions + the upload record) so the right file can be uploaded again.
 function bcDeleteUpload(f, t) {
-  if (!confirm('Delete the statement for ' + bcFmtDate(f) + ' – ' + bcFmtDate(t) + '?\n\nIts transactions are removed from the app for everyone (including any days another upload shares). Then upload the correct file.')) return;
+  if (!confirm('Delete the statement for ' + bcFmtDate(f) + ' – ' + bcFmtDate(t) + '?\n\nIts transactions are removed from the app for everyone (including any days another upload shares). Then upload the correct file.' + oldYearNote([f, t]))) return;
+  if (oldYearTag([f, t])) chgPush('bank', 'delete', f + '_' + t, 'Bank statement' + oldYearTag([f, t]), ['Deleted: statement for ' + _fmtDay(f) + ' – ' + _fmtDay(t)]);
   var all = bsLoad(), months = {};
   all.forEach(function (x) { if (x.d >= f && x.d <= t) months[x.d.slice(0, 7).replace('-', '_')] = 1; });
   var keep = all.filter(function (x) { return !(x.d >= f && x.d <= t); });
@@ -9257,7 +9298,7 @@ function bcPartnerConfirm() {
   var id = _bcPartnerId, who = (document.getElementById('bcpd-who') || {}).value || '';
   var b = loadBankEntries().filter(function (x) { return x && x.id === id; })[0];
   bcPartnerClose();
-  if (!b || !who) return;
+  if (!b || !who || !okOldYear([b.date])) return;
   saveBankExpense(Object.assign({}, b, { direct: true, capital: false, payout: false, partner: who, editedBy: (currentUser && currentUser.name) || '', editedAt: new Date().toLocaleString('en-IN') }));
   renderBankList(); renderActivePanel();
 }

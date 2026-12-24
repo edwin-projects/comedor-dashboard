@@ -73,7 +73,7 @@ the second layer. Do not remove either.
 ## Profit vs money (Dashboard, under Net profit)
 
 `bridgeHtml()` checks that profit turns into visible money, from recorded actuals only (no forecasts):
-money we should have = money on the day before `BRIDGE_START` + net profit + (GST in sales − GST payments) + partner
+money we should have = money on the day before the check starts (`bridgeStartFor()`: 1 April of that year, or `BRIDGE_FIRST` in FY 2026–27; last year's final gap stays visible as its own line) + net profit + (GST in sales − GST payments) + partner
 capital/direct spend − partner withdrawals; money we do have = bank + cash + card/UPI on its way. Any difference is
 shown exactly (no tolerance) with a day-by-day trail. When there is a difference, `bridgeWhy()` splits it into causes
 (sales missing from the register, card/UPI deposits vs register, unmatched bank items, left over) and recommends fixes.
@@ -92,6 +92,20 @@ acknowledgements in `comedor/bankchk`. `bcCompute()` matches bank debits/credits
   next day (Sunday and the 2nd/4th Saturday — bank holidays — roll to Monday); sales not yet received show as **"Yet to be credited"**, not in the balance.
 - Without a statement the old base-balance logic (`comedor/meta/bankBalance`) is used.
 
+## Financial years (1 April – 31 March)
+
+Nothing is "closed" or rolled over: every year is worked out from the records, so a year's closing figures are always the
+next year's opening figures, and all years stay one tap away.
+- Always use `fyOf(iso)`, `fyRange(y)`, `fyName(y)`, `fyNow()`, `fyFirst()`; never work out a financial year by hand or write one into code.
+- `yearFigures(y)` / `yearSummaryHtml(y)` = opening and closing money, GST due, partner capital, profit shares; `yearTodo(y)` = what is
+  still missing for a finished year; a dashboard line points to it all April. The audit Excel for one year uses the same figures.
+- Partner capital carries forward unchanged. Profit shares are shown beside it, never added to it.
+- Profit split: `comedor/meta/profitSplit` holds the shares since opening; `byFY.FY2027` replaces them from 1 April 2027 on (`splitFor(y)`).
+- Changing a finished year is allowed, but asks first and always reaches the partners' review list: every new way of saving or
+  deleting dated records must call `okOldYear()` / `oldYearNote()` and tag its flag with `oldYearTag()`. (Uploading March's bank, Pine Labs or
+  missing sales reports in April is normal work: no question.)
+- Read big lists through `lsGet` / `loadIncome()` etc. (remembered until they change); don't parse localStorage inside loops.
+
 ## Release hygiene (every change, from now on)
 
 Goal: lean code, nothing redundant, the app never crashes or loads what it doesn't need.
@@ -107,7 +121,7 @@ Goal: lean code, nothing redundant, the app never crashes or loads what it doesn
 
 **Before it goes out**
 6. Dead-code scan: for every name added or touched (functions, variables, CSS classes, Firebase paths, localStorage keys) search the file and confirm it is used; delete what isn't, or comment why it stays.
-7. Run the full test suite. There is no suite yet; when a change touches figures, add a fixture-based test under `tests/` first and run it.
+7. Run the full test suite. It is `node tests/fy.test.js` (made-up books, no network). When a change touches figures, add a test there first.
 8. Check output against the source of truth (the original export or report): totals, counts and sample rows must match; keep that export as the test fixture.
 9. Load check: headless Playwright, zero page errors and zero failed requests (offline stubs excluded) for every changed module.
 10. Look at it on screen: open each changed page in the running app and read the real rows and totals.

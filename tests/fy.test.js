@@ -139,6 +139,39 @@ const tests = {
       is('stored beside the old shares', await p.evaluate(() => loadProfitSplit()), { EDWIN: 40, PRATHVI: 60, byFY: { FY2027: { EDWIN: 50, PRATHVI: 50 } } });
     });
   },
+  async finishedYear() {
+    const flags = p => p.evaluate(() => chgLoad().map(c => [c.kind, c.action, c.title.replace(/.*( · FY)/, '$1')]));
+    const tag = ' · FY 2026–27 (finished year)';
+    const addBank = (p, d) => p.evaluate(d => { document.getElementById('be-date').value = d; setMoney('be-amount', 700); const c = document.getElementById('be-category'); if (![...c.options].some(o => o.value === 'VEGETABLES')) c.add(new Option('VEGETABLES')); c.value = 'VEGETABLES'; document.getElementById('be-desc').value = 'LATE BILL'; submitBankExpense(); return loadBankEntries().filter(b => b.desc === 'LATE BILL').length; }, d);
+    await at('2027-04-10T12:00:00+05:30', '2027-04-09', async (p, asked) => {
+      is('this year’s entry: no question', [await addBank(p, '2027-04-09'), asked.length, await flags(p)], [1, 0, []]);
+      p._yes = false;
+      is('old year, answered no: nothing saved', [await addBank(p, '2027-03-30'), asked.length, await flags(p)], [1, 1, []]);
+      is('the question names the year', /^FY 2026–27 has ended\./.test(asked[0]), true);
+      p._yes = true;
+      is('answered yes: saved and flagged', [await addBank(p, '2027-03-30'), asked.length, await flags(p)], [2, 2, [['bank', 'add', tag]]]);
+      await p.evaluate(() => deleteBankExpense(loadBankEntries().find(b => b.desc === 'LATE BILL' && b.date === '2027-03-30').id));
+      is('delete: one question with the year in it', [asked.length, /FY 2026–27 has ended/.test(asked[2]), (await flags(p)).pop()], [3, true, ['bank', 'delete', tag]]);
+      await p.evaluate(() => { openBankEditModal(loadBankEntries().find(b => b.date === '2027-04-08' && b.id[0] === 'v')); document.getElementById('bke-date').value = '2027-03-28'; saveBankEditModal(); });
+      is('moving an entry back into the old year', [asked.length, (await flags(p)).pop()], [4, ['bank', 'edit', tag]]);
+      await p.evaluate(() => { openCashDay('2027-03-10', true); setMoney('f-opening', 1000); setMoney('f-cash', 2600); setMoney('f-upi', 5000); setMoney('f-card', 3000); saveSales(); saveSales(); });
+      is('cash day: asked once for all its steps', [asked.length, (await flags(p)).pop(), await p.evaluate(() => loadEntries().find(e => e.date === '2027-03-10').cash)], [5, ['cash', 'edit', tag], 2600]);
+      await p.evaluate(() => { _editingLedgerId = 'L0'; document.getElementById('led-date').value = '2026-03-01'; setMoney('led-amount', 210000); const s = document.getElementById('led-cat'); s.tagName === 'SELECT' && s.add(new Option('Kitchen')); s.value = 'Kitchen'; document.getElementById('led-by').value = 'E'; document.getElementById('led-bucket').value = 'C'; saveLedgerRow(); });
+      is('capital ledger', [asked.length, (await flags(p)).pop(), await p.evaluate(() => loadLedger()[0][1])], [6, ['partner', 'edit', ' · FY 2025–26 (finished year)'], 210000]);
+      await p.evaluate(() => { renderProfitSplitSettings(); const s = document.getElementById('split-fy'); s.value = '2026'; s.onchange(); const i = document.querySelectorAll('#split-fields input'); i[0].value = 45; i[1].value = 55; saveProfitSplit(); });
+      is('old profit split', [asked.length, (await flags(p)).pop()], [7, ['split', 'edit', tag]]);
+      await p.evaluate(() => { _ppPending = Object.assign({}, loadIncome().find(r => r.from === '2027-03-15'), { gross: 9000 }); confirmPetpooja(); _ppPending = { id: 'new', from: '2027-03-31', to: '2027-03-31', gross: 5, categories: {} }; confirmPetpooja(); });
+      is('replaced sales report asks, a new one does not', [asked.length, (await flags(p)).pop()], [8, ['income', 'edit', tag]]);
+      await p.evaluate(() => bcDeleteUpload('2026-03-05', '2027-04-09'));
+      is('statement removed', [asked.length, /FY 2025–26 has ended/.test(asked[8]), (await flags(p)).pop()], [9, true, ['bank', 'delete', ' · FY 2025–26 (finished year)']]);
+      const n = (await flags(p)).length;
+      is('the other partner gets them all, the author none', await p.evaluate(() => { const c = () => chgOpen().filter(x => x.kind !== 'pp').length, a = c(); currentUser = getUsers().find(u => u.name === 'PRATHVI'); return [a, c()]; }), [0, n]);
+    });
+    await at('2027-04-01T11:00:00+05:30', '2027-03-31', async (p, asked) => {
+      await p.evaluate(() => { openCashDay('2027-03-31', true); setMoney('f-opening', 1000); setMoney('f-cash', 2500); setMoney('f-upi', 5000); setMoney('f-card', 3000); saveSales(); });
+      is('31 March can be finished on 1 April without a question', [asked.length, (await flags(p)).filter(f => /finished/.test(f[2]))], [0, []]);
+    });
+  },
 };
 (async () => {
   browser = await chromium.launch();
