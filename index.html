@@ -207,6 +207,15 @@
   :root[data-theme="dark"] .bridge-l.gst, :root[data-theme="dark"] .bridge-l.gst b { color:#7EC8E3; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bridge-l.gst, :root:not([data-theme="light"]) .bridge-l.gst b { color:#7EC8E3; } }
   .bridge-l.tot { font-weight:700; color:var(--text); } .bridge-l.tot b { font-size:14.5px; }
+  .ys { padding:11px 14px 14px; }
+  .ys-r { display:grid; grid-template-columns:minmax(0,1fr) minmax(86px,auto) minmax(86px,auto); gap:8px; align-items:baseline; padding:7px 0; border-top:1px solid var(--border); font-family:'Inter',sans-serif; font-size:11.5px; color:var(--text2); }
+  .ys-r b { text-align:right; font-family:var(--num-font); font-weight:600; font-size:12.5px; color:var(--text); white-space:nowrap; }
+  .ys-r small { display:block; font-size:10px; font-weight:400; color:var(--text3); }
+  .ys-h { margin-top:8px; border-top:0; } .ys-h b { font-size:11px; }
+  .ys-r.tot { font-weight:700; color:var(--text); }
+  .ys-r.gst, .ys-r.gst b { color:#1B6E8A; } :root[data-theme="dark"] .ys-r.gst, :root[data-theme="dark"] .ys-r.gst b { color:#7EC8E3; }
+  .ys-do { display:flex; width:100%; justify-content:space-between; align-items:center; gap:10px; min-height:42px; margin-top:7px; padding:8px 12px; text-align:left; border-radius:9px; border:1px solid var(--border); background:linear-gradient(135deg,#46514B 0%,#343E39 52%,#2A332F 100%); color:var(--text); font-family:'Inter',sans-serif; font-size:12px; line-height:1.35; cursor:pointer; }
+  [data-theme="light"] .ys-do { background:linear-gradient(135deg,#F4F6F4 0%,#DCE2DD 52%,#C9D1CB 100%); }
   .bridge-sub { font-family:'Inter',sans-serif; font-size:10px; color:var(--text3); padding-bottom:8px; }
   .bridge-diff { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 12px; border-radius:10px; background:rgba(232,114,106,0.10); border:1px solid rgba(232,114,106,0.35); }
   .bridge-diff.ok { background:rgba(111,207,151,0.10); border-color:rgba(111,207,151,0.35); }
@@ -1120,6 +1129,7 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 
   <div id="daily-status" class="daily-status"></div>
   <div id="chg-banner"></div>
+  <div id="fy-banner"></div>
 
   <div class="section-title" style="margin-top:0;">Profit &amp; Loss</div>
   <div id="pnl-summary" style="margin-bottom:8px;"></div>
@@ -1716,6 +1726,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
     <div class="setcard-head" onclick="toggleSet('auditx')"><span class="setcard-title">Audit export (Excel)</span><span class="setcard-chev">▾</span></div>
     <div class="setcard-body">
       <p class="exp-note">Downloads one Excel file with everything needed to reconcile this app against the IDFC bank statement: the balance workings, every bank entry (with whether it moves the balance), the daily cash register, cash-register expense lines, the capital &amp; partner-paid ledger, Pet Pooja income, and a day-by-day balance walk. Share it only with people who should see the books.</p>
+      <label class="field-label" for="audit-fy">Which year</label>
+      <select id="audit-fy" class="field-select" style="margin-bottom:12px;"></select>
       <button id="audit-export-btn" class="btn" style="width:100%; padding:12px;" onclick="downloadAuditExcel()">Download audit Excel</button>
     </div>
   </div>
@@ -1864,8 +1876,8 @@ input[type="date"].field-input::-webkit-datetime-edit { text-align: center; padd
 // Pages HTTP cache cannot intercept) on load and on each foreground; if the live
 // version differs from this baked-in one, the running (stale) page reloads once
 // and revalidates to the fresh build — no waiting out the cache. See CLAUDE.md.
-const APP_VERSION = '2026-12-24-3';
-const APP_BUILD = 97;   // shown as "V65" next to the name; bump by 1 with every deploy
+const APP_VERSION = '2026-12-24-4';
+const APP_BUILD = 98;   // shown as "V65" next to the name; bump by 1 with every deploy
 
 // ─── FIREBASE SYNC ───────────────────────────────────────────────────────────
 // Replace null below with your Firebase config to enable cross-device sync.
@@ -4594,6 +4606,7 @@ function renderDashboard() {
   syncPeriodBar('dash-filters', 'dash-month', 'dash-period');
   try { renderDailyStatus(); } catch (e) { console.warn('Daily status render failed:', e); }
   try { renderChgBanner(); } catch (e) { console.warn('Change banner render failed:', e); }
+  try { renderYearBanner(); } catch (e) { console.warn('Year banner render failed:', e); }
   // Each section is isolated: one bad record (e.g. a legacy entry missing a
   // date) can never blank or freeze the whole dashboard — worst case a single
   // tile shows a soft error and the rest still renders.
@@ -4889,6 +4902,12 @@ function renderCashTable() {
 // One workbook for reconciling the app against the bank statement. It mirrors
 // computeBankBalance() line by line, so each row says whether it moves the
 // displayed balance and by how much.
+function fillAuditYears() {
+  const sel = document.getElementById('audit-fy'), keep = sel.value;
+  let html = '<option value="">All years</option>';
+  for (let y = fyNow(); y >= fyFirst(); y--) html += `<option value="${y}">${fyName(y)}${y === fyNow() ? ' (so far)' : ''}</option>`;
+  sel.innerHTML = html; sel.value = keep;
+}
 function downloadAuditExcel() {
   const rest = 'Download audit Excel';
   if (!window.XLSX) { alert('Excel writer not loaded — check your connection and retry.'); return; }
@@ -4960,7 +4979,11 @@ function downloadAuditExcel() {
     const incRows = income.map(function (r) { return [dt(r.from), dt(r.to), num(r.gross), num(r.tax), num(r.discount), r.source || '', r.uploadedBy || '', r.id || '']; });
 
     const wb = XLSX.utils.book_new();
+    // One year picked: every dated sheet keeps only that year's rows; the balance check is always as of today.
+    const fy = Number(document.getElementById('audit-fy').value) || null, yr = fy && fyRange(fy);
+    const inYear = function (d) { return d instanceof Date && _isoYMD(d.getFullYear(), d.getMonth(), d.getDate()) >= yr.from && _isoYMD(d.getFullYear(), d.getMonth(), d.getDate()) <= yr.to; };
     const add = function (name, head, rows, widths, fmts) {
+      if (yr && fmts[0] === 'd') rows = rows.filter(function (r) { return inYear(r[0]); });
       const ws = XLSX.utils.aoa_to_sheet([head].concat(rows), { cellDates: true });
       const ref = XLSX.utils.decode_range(ws['!ref']);
       for (let R = 1; R <= ref.e.r; R++) for (let C = 0; C <= ref.e.c; C++) {
@@ -4971,7 +4994,16 @@ function downloadAuditExcel() {
       ws['!freeze'] = { xSplit: 0, ySplit: 1 };
       XLSX.utils.book_append_sheet(wb, ws, name);
     };
-    add('Balance check', summary[0], summary.slice(1), [48, 20, 70], ['', 'm', '']);
+    if (fy) {
+      const f = yearFigures(fy), t = function (k) { return [f.a ? f.a[k] : '', f.b[k] == null ? '' : f.b[k]]; }, y = [];
+      y.push(['Opening / closing on', f.a ? _fmtDay(yr.from) : 'New business', _fmtDay(f.end)], ['Bank'].concat(t('bank')), ['Cash in hand'].concat(t('cash')), ['Card/UPI on the way'].concat(t('pending')), ['Total money'].concat(t('total')), ['of which GST still to pay'].concat(t('gst')));
+      f.partners.forEach(function (p) { y.push(['Partner capital · ' + splitLabel(p.name), f.a ? p.start : '', p.end], ['   put in', '', p.put], ['   took out', '', p.took]); });
+      y.push(['Sales (incl. 5% GST)', '', f.pnl.income], ['GST in sales', '', f.pnl.gst], ['Expenses', '', f.pnl.totalExp], ['Net profit', '', f.pnl.net]);
+      f.shares.forEach(function (s) { y.push(['   share of ' + splitLabel(s.name) + (s.pct == null ? '' : ' (' + s.pct + '%)'), '', s.amt]); });
+      add('Year summary', [fyName(fy) + (f.done ? '' : ' (so far)'), 'Opening', f.done ? 'Closing / for the year' : 'Today / so far'], y, [42, 20, 24], ['', 'm', 'm']);
+      add('Month by month', ['Month', 'Sales (incl. GST)', 'GST in sales', 'Expenses', 'Net profit'], fyMonthlySales(fy).months.filter(function (m) { return !m.future; }).map(function (m) { return [m.label + ' ' + m.yr, m.val, m.gst, m.exp, m.net]; }), [14, 20, 16, 16, 16], ['', 'm', 'm', 'm', 'm']);
+    }
+    add(fy ? 'Balance check (today)' : 'Balance check', summary[0], summary.slice(1), [48, 20, 70], ['', 'm', '']);
     add('Bank entries', ['Date', 'Kind', 'Category', 'Amount', 'Effect on balance', 'Why', 'Description', 'Partner', 'Added by', 'Edited by', 'ID'], bankRows, [18, 18, 20, 16, 18, 48, 70, 14, 16, 16, 14], ['d', '', '', 'm', 'm', '', '', '', '', '', '']);
     add('Cash register', ['Date', 'Opening', 'Cash sales', 'UPI', 'Card', 'Total sales', 'Expenses', 'Closing', 'UPI+Card', 'Expected in bank on', 'Status', 'Cash deposits to bank', 'Added by', 'Edited by'], cashRows, [18, 14, 14, 14, 14, 14, 14, 14, 16, 20, 18, 18, 16, 16], ['d', 'm', 'm', 'm', 'm', 'm', 'm', 'm', 'm', 'd', '', 'm', '', '']);
     add('Cash expense lines', ['Date', 'Category', 'Amount', 'Cash deposit?', 'Description', 'Added by'], lineRows, [18, 26, 14, 18, 60, 16], ['d', '', 'm', '', '', '']);
@@ -4983,7 +5015,7 @@ function downloadAuditExcel() {
     const chk = bcCompute(), kindName = { bankOut: 'Paid from bank, not in app', appOut: 'In app, not paid from bank', bankIn: 'Money into bank, not in app', appIn: 'In app as money in, not in bank', tallyAhead: 'Card/UPI: bank received more than register' };
     add('Bank check - to verify', ['Date', 'What', 'Amount', 'Item', 'Statement / entry text', 'Reviewed by'], chk.items.map(function (i) { return [dt(i.d), kindName[i.kind] || i.kind, i.amt, i.title, i.sub || '', i.ack ? (i.ack.by || 'yes') : '']; }), [18, 38, 16, 44, 80, 16], ['d', '', 'm', '', '', '']);
     add('Income (Pet Pooja)', ['From', 'To', 'Gross', 'Tax', 'Discount', 'Source', 'Uploaded by', 'ID'], incRows, [18, 18, 16, 14, 14, 14, 18, 22], ['d', 'd', 'm', 'm', 'm', '', '', '']);
-    XLSX.writeFile(wb, 'comedor-audit-' + todayLocalISO() + '.xlsx', { cellDates: true });
+    XLSX.writeFile(wb, 'comedor-audit-' + (fy ? fyName(fy).replace(' ', '').replace('–', '-') + '-' : '') + todayLocalISO() + '.xlsx', { cellDates: true });
   } catch (e) { alert('Export failed: ' + (e && e.message || e)); }
 }
 
@@ -5716,7 +5748,6 @@ function saveLedger(arr){
   if (_db) syncOp('set', 'comedor/ledger', arr);
 }
 // Row = [date, INR, 'E'|'P', bucket 'C'apex | 'S'etup(pre-open) | 'O'perating, category]
-function ledgerCapitalBy(){ var o={Edwin:0,Prathvi:0}; loadLedger().forEach(function(r){ o[r[2]==='E'?'Edwin':'Prathvi']+=r[1]; }); return o; }
 // Per-partner totals for a set of buckets, e.g. ledgerSumBy('CS') = capex + setup.
 function ledgerSumBy(buckets){ var o={Edwin:0,Prathvi:0}; loadLedger().forEach(function(r){ if(buckets.indexOf(r[3])>=0) o[r[2]==='E'?'Edwin':'Prathvi']+=r[1]; }); return o; }
 // Partner-paid operating expenses (post-opening) that belong in the P&L for a period.
@@ -5824,6 +5855,15 @@ function cmpChip(now, prev, upIsGood, label) {
   var txt = d === 0 ? 'No change' : (d > 0 ? '▲ ' : '▼ ') + (pctTxt ? pctTxt + ' · ' : '') + (d > 0 ? '+' : '−') + inr(d);
   return '<div class="cmp-wrap"><span class="cmp-chip ' + cls + '">' + txt + '</span><span class="cmp-vs">vs ' + esc(label) + '</span></div>';
 }
+// What each partner has put in, taken out and has left in the business up to a date.
+function partnerCapitalAt(D) {
+  const up = s => String(s || '—').trim().toUpperCase(), introBy = {}, drawBy = {}, netBy = {};
+  const put = (o, who, v) => { const k = up(who); o[k] = (o[k] || 0) + (Number(v) || 0); };
+  loadLedger().forEach(r => { if (r[0] <= D) put(introBy, r[2] === 'E' ? 'Edwin' : 'Prathvi', r[1]); });
+  loadBankEntries().forEach(b => { if (b.date <= D && chgPartnerMoney(b)) put(b.payout ? drawBy : introBy, b.partner || b.addedBy, b.amount); });
+  Object.keys(Object.assign({}, introBy, drawBy)).forEach(k => { netBy[k] = (introBy[k] || 0) - (drawBy[k] || 0); });
+  return { introBy, drawBy, netBy };
+}
 function renderPnlBank() {
   const cashEntries = getDashEntries();
   const range = getRange();
@@ -5866,14 +5906,7 @@ function renderPnlBank() {
   //   Infused (infusions + partner-direct spend + day-1 ledger capital) − Withdrawals
   //   = Net. Split by partner, case-normalised so a title-case ledger name and an
   //   uppercased bank name for the same person merge into one.
-  const _ck = s => String(s || '—').trim().toUpperCase();
-  const introBy = {}, drawBy = {};
-  loadBankEntries().filter(b => b.capital || b.direct).forEach(b => { const k = _ck(b.partner || b.addedBy); introBy[k] = (introBy[k] || 0) + (Number(b.amount) || 0); });
-  const capL = ledgerCapitalBy();
-  Object.keys(capL).forEach(k => { if (capL[k]) { const kk = _ck(k); introBy[kk] = (introBy[kk] || 0) + Number(capL[k]); } });
-  loadBankEntries().filter(b => b.payout).forEach(b => { const k = _ck(b.partner || b.addedBy); drawBy[k] = (drawBy[k] || 0) + (Number(b.amount) || 0); });
-  const netBy = {};
-  new Set(Object.keys(introBy).concat(Object.keys(drawBy))).forEach(k => { netBy[k] = (introBy[k] || 0) - (drawBy[k] || 0); });
+  const { netBy, introBy, drawBy } = partnerCapitalAt('9999-12-31');
   const capIntroduced = Object.values(introBy).reduce((s, v) => s + v, 0);
   const capDrawn = Object.values(drawBy).reduce((s, v) => s + v, 0);
   const capital = capIntroduced - capDrawn;          // net partner capital
@@ -6018,8 +6051,9 @@ function renderPnlBank() {
       <div class="card-value ${net >= 0 ? 'green' : 'red'}">${heroNet}</div>
       ${chipNet}
       ${ppIncome > 0 ? `<div class="hero-sum"><div><span>Sales</span><b>${inr(income)}</b></div><div class="hs-gst"><span>− GST 5%</span><b>${inr(gstInc)}</b></div><div><span>− Expenses</span><b>${inr(totalExp)}</b></div></div>` : ''}
-      ${ppIncome > 0 ? profitSplitHtml(net) : ''}
+      ${ppIncome > 0 ? profitSplitHtml(net, range) : ''}
     </div>
+    ${currentDashFilter === 'fy' ? yearSummaryHtml(dashFY) : currentDashFilter === 'ytd' ? yearSummaryHtml(fyNow()) : ''}
     ${bridgeHtml()}
     ${pineShortHtml()}
     <div class="cards2">
@@ -6050,6 +6084,64 @@ function renderPnlBank() {
 
   if (sEl) fitSplitLines(sEl);
   renderBankRich('dbank');
+}
+
+// ─── YEAR SUMMARY (shown for a whole financial year) ────────────────────────
+// What the business had when the year began and when it ended. Nothing is stored or "closed": both sides are worked out
+// from the records, so one year's closing figures are always the next year's opening figures.
+// GST collected and not yet paid on day D: this month's so far, plus last month's until its payment is entered.
+function gstOwedAt(D) {
+  const m = D.slice(0, 7) + '-01', prevEnd = isoAdd(m, -1);
+  const paid = loadBankEntries().some(b => isGstEntry(b) && b.date >= m && b.date <= D);
+  return gstOf(incomeInRange(m, D)) + (paid ? 0 : gstOf(incomeInRange(prevEnd.slice(0, 7) + '-01', prevEnd)));
+}
+function yearFigures(y) {
+  const r = fyRange(y), today = todayLocalISO(), done = r.to < today, end = done ? r.to : today, begin = isoAdd(r.from, -1);
+  const at = D => { const m = bridgeMoneyAt(D); return { bank: m && m.bank, cash: m && m.cash, pending: m && m.pending, total: m && m.total, gst: gstOwedAt(D), cap: partnerCapitalAt(D) }; };
+  const a = y > fyFirst() ? at(begin) : null, b = at(end), pnl = pnlTotalsFor(r.from, end);   // the opening year has no "before"
+  const capA = a ? a.cap : { introBy: {}, drawBy: {}, netBy: {} }, v = (o, k) => o[k] || 0;
+  const partners = Object.keys(b.cap.netBy).sort().map(k => ({ name: k, start: v(capA.netBy, k), put: v(b.cap.introBy, k) - v(capA.introBy, k), took: v(b.cap.drawBy, k) - v(capA.drawBy, k), end: b.cap.netBy[k] }));
+  return { y, done, begin, end, a, b, pnl, partners, shares: profitSplitRows(pnl.net, { from: r.from, to: end }) || [], estimated: bcAsOf() < end };
+}
+// What is still missing for a finished year. Only for years kept in the app from their first day (from FY 2026–27).
+function yearTodo(y) {
+  const r = fyRange(y), out = [];
+  if (y < 2026 || r.to >= todayLocalISO()) return out;
+  const byD = {}; loadEntries().forEach(e => { byD[e.date] = e; });
+  const open = []; for (let d = r.from; d <= r.to; d = isoAdd(d, 1)) if (!cashDayComplete(byD[d])) open.push(d);
+  if (open.length) out.push({ t: open.length + (open.length > 1 ? ' days are' : ' day is') + ' not complete in the cash register (first: ' + _fmtDay(open[0]) + ')', go: `openCashDay('${open[0]}')` });
+  const bankTo = bcAsOf();
+  if (bankTo < r.to) out.push({ t: (bankTo ? 'Bank statement is loaded only to ' + _fmtDay(bankTo) : 'No bank statement is loaded') + '; upload up to ' + _fmtDay(r.to), go: "bridgeGo('bankexp')" });
+  const plTo = loadPlFee().reduce((m, x) => x.d > m ? x.d : m, '');
+  if (plTo < r.to) out.push({ t: (plTo ? 'Pine Labs charges are recorded only to ' + _fmtDay(plTo) : 'No Pine Labs charges are recorded') + '; upload the March report', go: "bridgeGo('bankexp')" });
+  const un = bcCompute().items.filter(i => !i.ack && i.kind !== 'tallyAhead' && i.d >= r.from && i.d <= r.to).length;
+  if (un) out.push({ t: un + ' bank item' + (un > 1 ? 's' : '') + ' of this year not matched with the app', go: "bridgeGo('bankexp')" });
+  if (!loadBankEntries().some(b => isGstEntry(b) && b.date > r.to && b.date <= isoAdd(r.to, 61))) out.push({ t: 'March GST, ' + bcInr(gstOwedAt(r.to)) + ', is not entered as paid (due 20 April)', go: "bridgeGo('bankexp')" });
+  return out;
+}
+function yearSummaryHtml(y) {
+  try {
+    const f = yearFigures(y), todo = yearTodo(y), inr = v => v == null ? '—' : bcInr(v);
+    const row = (k, a, b, c) => `<div class="ys-r ${c || ''}"><span>${k}</span><b>${a}</b><b>${b}</b></div>`;
+    const two = (k, key, c) => row(k, f.a ? inr(f.a[key]) : '—', inr(f.b[key]), c);
+    return `<div class="bridge ys"><div class="bridge-t"><span class="bridge-k">Year summary · ${fyName(y)}</span><span class="bridge-s">${f.done ? 'The closing figures are the opening figures of ' + fyName(y + 1) : 'So far, to ' + _fmtDay(f.end)}</span></div>`
+      + row('', f.a ? 'Opening<small>' + _fmtDay(fyRange(y).from) + '</small>' : 'Opening<small>new business</small>', (f.done ? 'Closing' : 'Today') + '<small>' + _fmtDay(f.end) + '</small>', 'ys-h')
+      + two('Bank', 'bank') + two('Cash in hand', 'cash') + two('Card/UPI on the way', 'pending') + two('Total money', 'total', 'tot') + two('of which GST still to pay', 'gst', 'gst')
+      + (f.estimated && f.b.bank != null ? '<div class="bridge-sub">Bank at the end is worked out from app entries after ' + esc(_fmtDay(bcAsOf())) + ', until a later statement is uploaded.</div>' : '')
+      + '<div class="bridge-sec">Partner capital</div>'
+      + f.partners.map(p => row(esc(splitLabel(p.name)) + '<small>put in ' + inr(p.put) + ' · took out ' + inr(p.took) + '</small>', f.a ? inr(p.start) : '—', inr(p.end))).join('')
+      + (f.shares.length ? '<div class="bridge-sec">Share of the year’s ' + (f.pnl.net < 0 ? 'loss' : 'profit') + '</div>' + f.shares.map(s => row(esc(splitLabel(s.name)) + (s.pct == null ? '' : ' · ' + s.pct + '%'), '', inr(s.amt))).join('') + '<div class="bridge-sub">Not added to partner capital.</div>' : '')
+      + (f.done && y >= 2026 ? '<div class="bridge-sec">' + (todo.length ? 'Still to finish for this year' : 'Nothing left to finish for this year ✓') + '</div>' + todo.map(t => `<button type="button" class="ys-do" onclick="${t.go}"><span>${esc(t.t)}</span><i>›</i></button>`).join('') : '')
+      + '</div>';
+  } catch (e) { console.warn('year summary failed', e); return ''; }
+}
+// All through April: a line on the dashboard that opens the finished year.
+function renderYearBanner() {
+  const el = document.getElementById('fy-banner'), today = todayLocalISO(), y = fyNow() - 1;
+  if (!el) return;
+  if (today.slice(5, 7) !== '04' || y < fyFirst()) { el.innerHTML = ''; return; }
+  const n = yearTodo(y).length;
+  el.innerHTML = `<div class="ds-row ds-info chg-banner" onclick="pickPeriod('FY${y}');renderDashboard()"><span class="ds-ic">ⓘ</span><span class="ds-tx">${fyName(y)} has ended · ${n ? n + ' to finish' : 'see the year summary'} ▸</span></div>`;
 }
 
 // ─── SALES BY MONTH (12-bar fiscal-year chart on the dashboard) ──────────────
@@ -7062,41 +7154,64 @@ function btnFlash(id, interim, done, rest) {
 }
 
 // ─── PROFIT SPLIT (partner shares of net profit, comedor/meta/profitSplit) ───
+// { NAME: %, … } holds since opening; byFY.FY<year> replaces it from 1 April of that year on, so new shares never
+// rewrite the years before.
+function splitFor(y) {
+  var c = loadProfitSplit(), by = c.byFY || {}, best = c;
+  Object.keys(by).sort().forEach(function (k) { if (Number(k.slice(2)) <= y) best = by[k]; });
+  return best;
+}
 function loadProfitSplit() { try { return JSON.parse(localStorage.getItem('comedor_profitsplit') || 'null') || {}; } catch (e) { return {}; } }
 function splitPartners() { return getUsers().filter(function (u) { return u.role === 'partner' && u.active !== false; }).map(function (u) { return u.name; }); }
 function splitLabel(n) { return n.charAt(0) + n.slice(1).toLowerCase(); }
-function profitSplitRows(net) {
-  var cfg = loadProfitSplit(), names = splitPartners().filter(function (n) { return Number(cfg[n]) > 0; });
+// A period that spans years with different shares is split year by year; no single % is shown then (pct null).
+function profitSplitRows(net, range) {
+  var y0 = Math.max(fyOf(range.from), fyFirst()), y1 = Math.max(y0, Math.min(fyOf(range.to), fyNow())), parts = [];
+  for (var y = y0; y <= y1; y++) parts.push({ y: y, cfg: splitFor(y) });
+  var names = splitPartners().filter(function (n) { return parts.some(function (p) { return Number(p.cfg[n]) > 0; }); });
   if (!names.length) return null;
-  var left = Math.round(net), out = [];
-  names.forEach(function (n, i) {
-    var amt = i === names.length - 1 ? left : Math.round(net * Number(cfg[n]) / 100);
-    left -= amt; out.push({ name: n, pct: Number(cfg[n]), amt: amt });
+  var same = parts.every(function (p) { return names.every(function (n) { return Number(p.cfg[n]) === Number(parts[0].cfg[n]); }); });
+  if (same) parts = [{ cfg: parts[0].cfg, net: net }];
+  else parts.forEach(function (p) { var r = fyRange(p.y); p.net = pnlTotalsFor(range.from > r.from ? range.from : r.from, range.to < r.to ? range.to : r.to).net; });
+  var left = Math.round(net);
+  return names.map(function (n, i) {
+    var amt = i === names.length - 1 ? left : Math.round(parts.reduce(function (s, p) { return s + p.net * (Number(p.cfg[n]) || 0) / 100; }, 0));
+    left -= amt; return { name: n, pct: same ? Number(parts[0].cfg[n]) || 0 : null, amt: amt };
   });
-  return out;
 }
-function profitSplitHtml(net) {
-  var rows = profitSplitRows(net);
+function profitSplitHtml(net, range) {
+  var rows = profitSplitRows(net, range);
   if (!rows) return '';
   var inr = function (n) { return (n < 0 ? '−' : '') + '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN'); };
   return '<div class="hero-split"><div class="hsp-grid' + (net < 0 ? ' neg' : '') + '">' +
-    rows.map(function (r) { return '<div class="hsp-p ' + (r.amt < 0 ? 'neg' : 'pos') + '"><span>' + esc(splitLabel(r.name)) + ' <em>' + r.pct + '%</em></span><b>' + inr(r.amt) + '</b></div>'; }).join('<div class="hsp-div"></div>') + '</div></div>';
+    rows.map(function (r) { return '<div class="hsp-p ' + (r.amt < 0 ? 'neg' : 'pos') + '"><span>' + esc(splitLabel(r.name)) + (r.pct == null ? '' : ' <em>' + r.pct + '%</em>') + '</span><b>' + inr(r.amt) + '</b></div>'; }).join('<div class="hsp-div"></div>') + '</div></div>';
 }
+function splitSince(y) { return y <= fyFirst() ? 'Since opening' : 'From 1 April ' + y + ' (' + fyName(y) + ')'; }
 function renderProfitSplitSettings() {
   var el = document.getElementById('split-fields'); if (!el) return;
-  var cfg = loadProfitSplit(), names = splitPartners();
-  el.innerHTML = names.map(function (n, i) {
-    return '<div class="hsp-set-row"><label for="split-' + i + '">' + esc(splitLabel(n)) + '</label><input id="split-' + i + '" class="field-input field-input-mono" type="text" inputmode="decimal" data-name="' + esc(n) + '" value="' + (cfg[n] != null ? cfg[n] : '') + '" placeholder="0"><span class="pct">%</span></div>';
-  }).join('') || '<p class="exp-note">No partners found.</p>';
+  var sel = document.getElementById('split-fy'), y = Number(sel && sel.value) || fyNow(), cfg = splitFor(y), names = splitPartners(), opts = '', inForce = [], prev = '';
+  for (var i = fyFirst(); i <= fyNow() + 1; i++) {
+    opts += '<option value="' + i + '"' + (i === y ? ' selected' : '') + '>' + splitSince(i) + '</option>';
+    var c = splitFor(i), t = names.map(function (n) { return esc(splitLabel(n)) + ' ' + (Number(c[n]) || 0) + '%'; }).join(' · ');
+    if (t !== prev) inForce.push(splitSince(i) + ': <b>' + t + '</b>'); prev = t;
+  }
+  el.innerHTML = '<label class="field-label" for="split-fy">These shares apply</label><select id="split-fy" class="field-select" style="margin-bottom:12px;" onchange="renderProfitSplitSettings()">' + opts + '</select>' +
+    (names.map(function (n, i) {
+      return '<div class="hsp-set-row"><label for="split-' + i + '">' + esc(splitLabel(n)) + '</label><input id="split-' + i + '" class="field-input field-input-mono" type="text" inputmode="decimal" data-name="' + esc(n) + '" value="' + (cfg[n] != null ? cfg[n] : '') + '" placeholder="0"><span class="pct">%</span></div>';
+    }).join('') || '<p class="exp-note">No partners found.</p>') + '<p class="exp-note">' + inForce.join('<br>') + '</p>';
 }
 function saveProfitSplit() {
-  var inputs = document.querySelectorAll('#split-fields input'), cfg = {}, sum = 0, err = document.getElementById('split-err');
+  var inputs = document.querySelectorAll('#split-fields input'), y = Number(document.getElementById('split-fy').value), cfg = {}, sum = 0, err = document.getElementById('split-err');
   inputs.forEach(function (i) { var v = parseFloat(String(i.value).replace(/,/g, '')); if (!(v >= 0)) v = 0; cfg[i.getAttribute('data-name')] = v; sum += v; });
   if (Math.abs(sum - 100) > 0.001) { if (err) err.textContent = 'Shares add up to ' + (Math.round(sum * 100) / 100) + '% — they must total 100%.'; return; }
   if (err) err.textContent = '';
+  var all = loadProfitSplit(), by = Object.assign({}, all.byFY);
+  if (y > fyFirst()) { by['FY' + y] = cfg; cfg = Object.assign({}, all); }
+  if (Object.keys(by).length) cfg.byFY = by;
   localStorage.setItem('comedor_profitsplit', JSON.stringify(cfg));
   syncOp('set', 'comedor/meta/profitSplit', cfg);
   btnFlash('split-save-btn', 'Saving…', 'Saved ✓', 'Save split');
+  renderProfitSplitSettings();
   renderActivePanel();
 }
 
@@ -9447,6 +9562,7 @@ function toggleSubcat(key) {
 function renderPeople() {
   renderCategories();
   try { renderProfitSplitSettings(); } catch (e) {}
+  try { fillAuditYears(); } catch (e) {}
   try { renderRecurring(); } catch (e) { console.warn('Recurring render failed:', e); }
   const sel = document.getElementById('pp-role');
   roleOptions(sel);

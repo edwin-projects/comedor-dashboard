@@ -98,6 +98,47 @@ const tests = {
       is('causes add up on both sides of 31 March', await p.evaluate(() => { const c = bridgeAt('2027-04-09'), w = bridgeWhy(c); return [Math.round(w.B), Math.round(w.A + w.B + w.C + w.D) === c.diff]; }), [0, true]);
     });
   },
+  async yearSummary() {
+    await at('2027-04-10T12:00:00+05:30', '2027-04-09', async p => {
+      const f = await p.evaluate(() => { const a = yearFigures(2026), b = yearFigures(2027); return { a: a.a, b: a.b, next: b.a, net: a.pnl.net, partners: a.partners, shares: a.shares, est: a.estimated, now: b.partners }; });
+      is('year’s profit', Math.round(f.net), 365 * 7500 - 151 * 30);
+      is('closing = next year’s opening', f.b, f.next);
+      is('cash in the drawer', [f.a.cash, f.b.cash], [1000, 1000]);
+      is('GST still to pay = March’s', [Math.round(f.a.gst), Math.round(f.b.gst)], [27 * 500, 31 * 500]);
+      is('money grew by profit + capital + GST held', Math.round(f.b.total - f.a.total), 365 * 7500 - 151 * 30 + 50000 + 4 * 500);
+      is('partner capital over the year', f.partners, [{ name: 'EDWIN', start: 200000, put: 50000, took: 0, end: 250000 }, { name: 'PRATHVI', start: 300000, put: 0, took: 0, end: 300000 }]);
+      is('a withdrawal in April belongs to the new year', f.now[1], { name: 'PRATHVI', start: 300000, put: 0, took: 20000, end: 280000 });
+      is('profit shares', f.shares.map(s => [s.name, s.pct, s.amt]), [['EDWIN', 40, 1093188], ['PRATHVI', 60, 1639782]]);
+      is('statement covers the year', f.est, false);
+      is('only March GST is left to do', (await p.evaluate(() => yearTodo(2026))).map(x => x.t), ['March GST, ₹15,500, is not entered as paid (due 20 April)']);
+      is('April reminder', await p.evaluate(() => document.getElementById('fy-banner').textContent), 'ⓘFY 2026–27 has ended · 1 to finish ▸');
+      is('reminder opens the year', await p.evaluate(() => { document.querySelector('#fy-banner .ds-row').click(); return document.querySelector('.ys .bridge-k').textContent; }), 'Year summary · FY 2026–27');
+      is('no summary on a single month', (await show(p, '2027-02'), await p.locator('.ys').count()), 0);
+      await p.evaluate(() => { const l = loadEntries().filter(e => e.date !== '2026-08-15'); lsSet('comedor_entries', JSON.stringify(l)); });
+      is('a missing day is listed', (await p.evaluate(() => yearTodo(2026))).map(x => x.t)[0], '1 day is not complete in the cash register (first: 15 Aug 2026)');
+    });
+    await at('2027-05-02T12:00:00+05:30', '2027-05-01', async p => {
+      is('GST paid in April: nothing left', await p.evaluate(() => [yearTodo(2026).length, document.getElementById('fy-banner').innerHTML]), [0, '']);
+    });
+    await at('2026-12-24T12:00:00+05:30', '2026-12-23', async p => {
+      is('year in progress has no to-do list', await p.evaluate(() => { setDashFilter('ytd'); return [yearTodo(2026).length, document.querySelector('.ys .bridge-s').textContent, document.getElementById('fy-banner').innerHTML]; }), [0, 'So far, to 24 Dec 2026', '']);
+      is('opening year starts from nothing', await p.evaluate(() => { const f = yearFigures(2025); return [f.a, f.partners.map(x => [x.start, x.put, x.end])]; }), [null, [[0, 200000, 200000], [0, 300000, 300000]]]);
+    });
+  },
+  async profitShares() {
+    await at('2027-04-10T12:00:00+05:30', '2027-04-09', async p => {
+      const set = (y, a, b) => p.evaluate(([y, a, b]) => { renderProfitSplitSettings(); const s = document.getElementById('split-fy'); s.value = y; s.onchange(); const i = document.querySelectorAll('#split-fields input'); i[0].value = a; i[1].value = b; saveProfitSplit(); return document.getElementById('split-err').textContent; }, [String(y), a, b]);
+      const rows = (f, t) => p.evaluate(([f, t]) => profitSplitRows(pnlTotalsFor(f, t).net, { from: f, to: t }).map(r => [r.pct, r.amt]), [f, t]);
+      const before = await rows('2026-04-01', '2027-03-31');
+      is('must total 100', await set(2027, 50, 40), 'Shares add up to 90% — they must total 100%.');
+      is('new shares from 1 April 2027', await set(2027, 50, 50), '');
+      is('last year is untouched', await rows('2026-04-01', '2027-03-31'), before);
+      const n = await rows('2027-04-01', '2027-04-09');
+      is('this year uses the new shares', n, [[50, 33615], [50, 33615]]);
+      is('a range across both adds each year’s part', await rows('2026-04-01', '2027-04-09'), [[null, before[0][1] + n[0][1]], [null, before[1][1] + n[1][1]]]);
+      is('stored beside the old shares', await p.evaluate(() => loadProfitSplit()), { EDWIN: 40, PRATHVI: 60, byFY: { FY2027: { EDWIN: 50, PRATHVI: 50 } } });
+    });
+  },
 };
 (async () => {
   browser = await chromium.launch();
